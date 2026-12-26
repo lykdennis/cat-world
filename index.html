@@ -15,28 +15,27 @@
   <header id="hud">
     <div class="hud-left">
       <div id="flame" title="共同火焰（週）">🔥 <span id="flame-n">0</span> 週</div>
-      <div id="next-chip" class="chip"></div>
     </div>
     <div class="hud-right">
       <div id="lamps"></div>
-      <div id="version">v1.0</div>
+      <div id="version">v2.0</div>
     </div>
   </header>
 
-  <div id="reminder" class="hidden"></div>
   <div id="arrival" class="hidden"></div>
 
   <main id="viewport">
     <div id="world">
       <svg id="scene" viewBox="0 0 1600 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div id="cats"></div>
-      <div id="fog"></div>
+      <div id="fx"></div>
       <div id="phase"></div>
     </div>
     <button id="zoom-reset" title="全貌">全貌</button>
   </main>
 
   <section id="weekbar"></section>
+  <section id="progress"></section>
 
   <nav id="bottombar">
     <button id="btn-checkin" class="primary">🐾 我做咗</button>
@@ -78,6 +77,11 @@
 
 <section id="sheet-cat" class="sheet tall hidden" role="dialog" aria-label="貓咪資料">
   <div id="cat-detail"></div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<section id="sheet-history" class="sheet tall hidden" role="dialog" aria-label="運動紀錄">
+  <div id="history-detail"></div>
   <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
 </section>
 
