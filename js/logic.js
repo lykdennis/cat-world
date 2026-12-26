@@ -1,0 +1,150 @@
+// Pure game logic: weekly slots, progress, streaks, extras, reminders.
+// No DOM here so it can be unit-tested with node.
+
+export const PEOPLE = ["dennis", "wife"];
+export const PERSON_LABEL = { dennis: "Dennis", wife: "老婆" };
+
+export function dateKey(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// Monday-based week key (local time).
+export function weekKey(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  const day = (d.getDay() + 6) % 7; // Mon=0
+  d.setDate(d.getDate() - day);
+  return dateKey(d);
+}
+
+export function addDays(dateStr, n) {
+  const d = new Date(dateStr + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+}
+
+// Fill one person's slots for a week from their check-ins (chronological).
+// Slots: 2 free (>=10 min any type) + 1 run (>=30 min run).
+// Sessions beyond the 3 slots are extras. Sub-threshold sessions count for nothing.
+export function personWeek(checkins, person, wk, freezesUsed = []) {
+  const mine = checkins
+    .filter((c) => c.person === person && weekKey(c.date) === wk)
+    .sort((a, b) => a.ts - b.ts);
+  let free = 0, run = 0, extras = 0;
+  const filledBy = [];
+  for (const c of mine) {
+    if (c.type === "run" && c.minutes >= 30 && run === 0) { run = 1; filledBy.push(c.id); }
+    else if (c.minutes >= 10 && free < 2) { free += 1; filledBy.push(c.id); }
+    else if (c.minutes >= 10) { extras += 1; }
+  }
+  // Banked freeze slots applied to this person/week cover missing slots.
+  let frozen = 0;
+  for (const f of freezesUsed) {
+    if (f.person === person && f.week === wk) {
+      if (f.slot === "run" && run === 0) { run = 1; frozen += 1; }
+      else if (f.slot === "free" && free < 2) { free += 1; frozen += 1; }
+    }
+  }
+  return { free, run, extras, frozen, done: free >= 2 && run >= 1, total: free + run };
+}
+
+export function weekState(state, wk) {
+  const per = {};
+  for (const p of PEOPLE) per[p] = personWeek(state.checkins, p, wk, state.freezesUsed);
+  return {
+    per,
+    paused: state.pauseWeeks.includes(wk),
+    complete: PEOPLE.every((p) => per[p].done),
+    slotsDone: PEOPLE.reduce((s, p) => s + per[p].total, 0),
+    extras: PEOPLE.reduce((s, p) => s + per[p].extras, 0),
+  };
+}
+
+// All week keys from the first activity week up to (and including) current week.
+export function weekRange(state, todayStr) {
+  const cur = weekKey(todayStr);
+  const dates = state.checkins.map((c) => c.date).concat(state.pauseWeeks);
+  if (!dates.length) return [cur];
+  let start = weekKey(dates.sort()[0]);
+  if (start > cur) start = cur;
+  const out = [];
+  for (let w = start; w <= cur; w = addDays(w, 7)) out.push(w);
+  return out;
+}
+
+// Cumulative completed weeks = world progress steps. World only grows.
+export function progressSteps(state, todayStr) {
+  return weekRange(state, todayStr).filter((w) => weekState(state, w).complete).length;
+}
+
+// Consecutive completed weeks ending with the most recent finished week
+// (current week counts if already complete; paused weeks don't break it).
+export function flameWeeks(state, todayStr) {
+  const weeks = weekRange(state, todayStr);
+  let streak = 0;
+  for (let i = weeks.length - 1; i >= 0; i--) {
+    const ws = weekState(state, weeks[i]);
+    if (ws.paused) continue;
+    if (ws.complete) { streak += 1; continue; }
+    if (i === weeks.length - 1) continue; // current week still in progress
+    break;
+  }
+  return streak;
+}
+
+export function totalExtras(state, todayStr) {
+  return weekRange(state, todayStr).reduce((s, w) => s + weekState(state, w).extras, 0);
+}
+
+// Every 3 extras bank 1 freeze slot; minus those already used.
+export function freezeBank(state, todayStr) {
+  return Math.max(0, Math.floor(totalExtras(state, todayStr) / 3) - state.freezesUsed.length);
+}
+
+export function decorations(state, todayStr) {
+  return totalExtras(state, todayStr);
+}
+
+// Next world milestone after current steps (from env+cat step list).
+export function nextMilestone(steps, milestoneSteps) {
+  const future = milestoneSteps.filter((s) => s > steps).sort((a, b) => a - b);
+  return future.length ? future[0] : null;
+}
+
+// Daily reminder wording (小金 voice), varies with progress.
+// Returns null when this person needs no nudge today.
+export function reminderText(state, person, todayStr) {
+  const wk = weekKey(todayStr);
+  const ws = weekState(state, wk);
+  if (ws.paused) return null;
+  const mine = ws.per[person];
+  const other = PEOPLE.find((p) => p !== person);
+  const dow = (new Date(todayStr + "T12:00:00").getDay() + 6) % 7; // Mon=0
+  if (mine.done) {
+    return ws.complete
+      ? "今個星期你哋兩個都完成晒喇，世界著晒燈，叻！🐾"
+      : `你做完晒喇，等埋${PERSON_LABEL[other]}，記得催下佢啦。`;
+  }
+  const missing = [];
+  if (mine.free < 2) missing.push(`自由格仲差 ${2 - mine.free} 格`);
+  if (mine.run < 1) missing.push("跑步格未做");
+  const tail = missing.join("，");
+  if (dow === 0) return `新一星期開始喇！今個星期 3 格等緊你，唔好等到星期日先嚟趕呀。🐱`;
+  if (dow >= 5 && mine.run < 1) return `週末喇，30 分鐘跑步格仲未做，唔跑我唔俾你瞓㗎。🏃`;
+  if (dow === 6) return `今日係今個星期最後機會喇：${tail}。做埋佢，火焰唔好斷呀！🔥`;
+  if (ws.per[other].done) return `${PERSON_LABEL[other]}已經做完晒喇，得返你咋：${tail}。`;
+  return `提提你，今個星期${tail}，10 分鐘就搞掂一格，唔好懶啦。🐾`;
+}
+
+export function emptyState() {
+  return {
+    me: null,
+    checkins: [],
+    hearts: [],
+    freezesUsed: [],
+    pauseWeeks: [],
+    lastSeenStep: 0,
+    joinedAt: {},
+    reminderHour: 20,
+  };
+}
