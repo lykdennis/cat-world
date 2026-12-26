@@ -3,11 +3,12 @@
 香車街街市貓咪世界：每週每人 3 格（2 格自由 10 分鐘 + 1 格跑步 30 分鐘），
 兩個人完成晒嗰個星期，世界就推進一步，新貓同新環境慢慢出現。
 
-## 而家狀態（v3.0.1，第一期）
+## 而家狀態（v3.1，第一期）
 - 放射式版圖：花店同小廣場喺正中心，其他舖頭／設施／貓地頭一圈圈向外
   擴展；鏡頭開局影住中心，解鎖越多拉得越遠，可拖動／雙指縮放，
   有「返中心」「全貌」掣。未解鎖位置係草地樹林，冇霧、冇劇透剪影。
-- 精細水彩環境插圖（`img/env/*.webp`，招牌字係 HTML overlay）；
+- B 平面貼紙風環境插圖（`img/env/*.webp`，粗暖啡邊、粉彩平塗、
+  招牌字係 HTML overlay；三款樹輪換加翻轉/傾斜，唔會複製貼上）；
   Q 版貓 sprite 統一 340 畫布同腳底錨點，拎走烘焙影同小金 play 嘅草叢；
   只有 walk 姿勢會移動，play／坐／瞓原地做，唔鏡像正面／play 圖。
 - 㩒貓第一次出名牌，名牌未消失前再㩒先開圖鑑；平時唔 show 名。
@@ -43,7 +44,8 @@
 ## 開發
 - 純靜態 PWA，無 build step。`python3 -m http.server` 就行到。
 - 邏輯測試：`node tests/logic.test.mjs`（含 sprite 狀態、㩒貓流程、獎勵 queue）
-- 環境／sprite 素材重建：`python3 ../tools/make_v3_assets.py`
+- 環境素材重建（B 風）：`python3 ../tools/make_v31_assets.py`
+- Sprite 素材重建：`python3 ../tools/make_v3_assets.py sprites`
 - Service worker 係 network-first，唔好改做 cache-first。
 - v3.0.1 渲染修正（Samsung 縮放時淺藍格）：2400px 世界層唔好加
   compositor promotion hint；日夜 tint 喺 viewport 層、唔入縮放世界；
