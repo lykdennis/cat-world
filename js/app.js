@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v3.0";
+const VERSION = "v3.0.1";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -115,11 +115,12 @@ function pathTo(x, y, step) {
 function buildScene() {
   let seed = 42;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-  const tufts = Array.from({ length: 260 }, () => {
+  const tuftD = Array.from({ length: 260 }, () => {
     const a = rnd() * Math.PI * 2, r = 180 + rnd() * 880;
     const x = CENTRE.x + Math.cos(a) * r, y = CENTRE.y + Math.sin(a) * r;
-    return `<path d="M${x} ${y} q4 -20 10 -27 M${x + 10} ${y} q0 -22 -6 -31" stroke="#8fbf72" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>`;
-  }).join("");
+    return `M${x.toFixed(1)} ${y.toFixed(1)} q4 -20 10 -27 M${(x + 10).toFixed(1)} ${y.toFixed(1)} q0 -22 -6 -31`;
+  }).join(" ");
+  const tufts = `<path d="${tuftD}" stroke="#8fbf72" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>`;
   const patches = Array.from({ length: 46 }, () => {
     const a = rnd() * Math.PI * 2, r = 150 + rnd() * 900;
     const x = CENTRE.x + Math.cos(a) * r, y = CENTRE.y + Math.sin(a) * r;
@@ -155,7 +156,8 @@ function buildScene() {
     el.style.top = p.y + "px";
     el.style.width = p.w + "px";
     el.style.zIndex = Math.round(p.y + (p.zOff || 0));
-    el.innerHTML = `<div class="prop-shadow"></div><img src="${p.img}" alt="" loading="lazy" decoding="async">` +
+    el.dataset.img = p.img;
+    el.innerHTML = `<div class="prop-shadow"></div><img alt="" decoding="async" draggable="false">` +
       (p.name ? `<span class="sign" style="top:${p.signTop}%;font-size:${Math.round(p.w * 0.056)}px">${p.name}</span>` : "");
     actors.appendChild(el);
     return el;
@@ -167,7 +169,7 @@ function buildScene() {
     addProp({ ...m, id: `env-${kind}`, step: envSteps[kind] ?? 0, name: null });
   const catsBox = document.createElement("div");
   catsBox.id = "cats";
-  catsBox.style.cssText = "position:absolute;inset:0;pointer-events:none";
+  catsBox.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none";
   actors.appendChild(catsBox);
 }
 
@@ -223,7 +225,12 @@ function render() {
     `<span class="lamp ${ws.per[p].done ? "lit" : ""}">${ws.per[p].done ? "🏮" : "🕯️"} ${L.PERSON_LABEL[p]}</span>`).join("");
   detectRewards(st);
   document.querySelectorAll(".prop").forEach((el) => {
-    el.style.display = st >= +el.dataset.step ? "" : "none";
+    const unlocked = st >= +el.dataset.step;
+    el.style.display = unlocked ? "" : "none";
+    if (unlocked) {
+      const img = el.querySelector("img");
+      if (img && !img.getAttribute("src")) img.src = el.dataset.img;
+    }
   });
   document.querySelectorAll(".map-path").forEach((g) => {
     g.style.display = st >= +g.dataset.step ? "" : "none";
@@ -339,16 +346,24 @@ function setPose(a, pose) {
   if (a.pose === pose) return;
   a.pose = pose;
   const next = a.imgB, cur = a.imgA;
+  const token = (a.poseToken = (a.poseToken || 0) + 1);
+  const swap = () => {
+    if (a.poseToken !== token) return;
+    next.style.opacity = "1";
+    cur.style.opacity = "0";
+    a.imgA = next; a.imgB = cur;
+  };
+  next.onload = swap;
   next.src = `img/sprites/${a.cat.code}-${pose}.png`;
-  next.style.opacity = "1";
-  cur.style.opacity = "0";
-  a.imgA = next; a.imgB = cur;
+  if (next.complete && next.naturalWidth) swap();
   a.zzz.style.display = pose === "sleep" ? "" : "none";
 }
 function place(a) {
-  a.el.style.left = a.x + "px";
-  a.el.style.top = a.y + "px";
-  a.el.style.zIndex = Math.round(a.y);
+  const z = Math.round(a.y);
+  if (a._px === a.x && a._py === a.y && a._pz === z) return;
+  a._px = a.x; a._py = a.y; a._pz = z;
+  a.el.style.transform = `translate3d(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px,0) translate(-50%,-100%)`;
+  a.el.style.zIndex = z;
 }
 function syncAgents(cats) {
   const sig = cats.map((c) => c.code).join(",");
@@ -377,9 +392,6 @@ function syncAgents(cats) {
     a.pose = ""; setPose(a, reducedMotion ? "sit" : "idle");
     el.addEventListener("click", () => tapCat(a));
     agents.set(cat.code, a); place(a);
-    for (const pose of ["idle", "walk", "sit", "sleep", "play"]) {
-      const pre = new Image(); pre.src = `img/sprites/${cat.code}-${pose}.png`;
-    }
   }
   ensureButterfly();
 }
@@ -536,7 +548,7 @@ function tick(now) {
   butterfly.x += (butterfly.tx - butterfly.x) / bd * 70 * dt;
   butterfly.y += (butterfly.ty - butterfly.y) / bd * 70 * dt + Math.sin(now / 240) * 26 * dt;
   const bel = $("#butterfly");
-  if (bel) { bel.style.left = butterfly.x + "px"; bel.style.top = butterfly.y + "px"; }
+  if (bel) bel.style.transform = `translate3d(${butterfly.x.toFixed(1)}px,${butterfly.y.toFixed(1)}px,0) translate(-50%,-100%)`;
 
   if (now > nextPairAt) { startPair(now); nextPairAt = now + rnd(7000, 14000); }
   const king = agents.get("c05");
@@ -568,8 +580,11 @@ function tick(now) {
     const tilt = walking ? Math.sin(now / 128 + a.phase) * 2.4 : 0;
     const facing = WALK_FACING[a.cat.code] || -1;
     const sx = a.pose === "walk" ? a.flip * facing : 1;
-    for (const img of [a.imgA, a.imgB])
-      img.style.transform = `translateY(${bob}px) rotate(${tilt}deg) scaleX(${sx})`;
+    const tf = `translateY(${bob.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg) scaleX(${sx})`;
+    if (a._tf !== tf) {
+      a._tf = tf;
+      for (const img of [a.imgA, a.imgB]) img.style.transform = tf;
+    }
     place(a);
   }
 }
