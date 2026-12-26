@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v3.5";
+const VERSION = "v4.0";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -20,6 +20,7 @@ const PLAZA = { x: 1200, y: 1330 };
 let state = load();
 function migrate(raw) {
   const merged = { ...L.emptyState(), ...(raw || {}) };
+  merged.checkins = L.migrateRecords(merged.checkins); // Phase 2 fields, no loss
   if (!raw || !Array.isArray(raw.rewardQueue)) {
     // v2 -> v3 upgrade: never flood old celebrations. Only steps crossed
     // after the upgrade enqueue a reward.
@@ -83,6 +84,20 @@ const ENV_META = {
   lookout: { name: "瞭望台", img: "img/env/lookout.webp", x: 300, y: 1780, w: 265, intro: "企喺度可以望晒成個貓咪世界" },
   lake: { name: "湖泊", img: "img/env/lake.webp", x: 730, y: 2060, w: 340, flat: true, intro: "公園入面有個小湖，仲有小木橋" },
 };
+// Phase 2 overage facilities: random mystery-package rewards, curated
+// spots respecting concrete/grass logic (pavement props on pavement,
+// garden/park props on grass). Cats visit and use them.
+const FACILITIES = [
+  { id: "cushion", name: "曬太陽軟墊", img: "img/env/reward-cushion.webp", x: 560, y: 1925, w: 175, flat: true, pose: "sleep", intro: "公園草地上面嘅軟墊，曬住太陽瞓晏覺一流" },
+  { id: "box-castle", name: "紙箱城堡", img: "img/env/reward-box-castle.webp", x: 815, y: 1392, w: 150, pose: "play", intro: "花店門口嘅紙箱城堡，入面有兩個窿可以捐" },
+  { id: "fountain", name: "飲水噴泉", img: "img/env/reward-fountain.webp", x: 1715, y: 1392, w: 165, pose: "sit", intro: "流動嘅水最好飲，貓咪排隊飲水嘅地方" },
+  { id: "toy-basket", name: "玩具籃", img: "img/env/reward-toy-basket.webp", x: 430, y: 1392, w: 160, pose: "play", intro: "毛線球、羽毛棒、布魚，玩到唔捨得走" },
+  { id: "lanterns", name: "夜晚燈籠串", img: "img/env/reward-lanterns.webp", x: 545, y: 1715, w: 330, pose: "sit", intro: "入夜之後公園亮起暖笠笠嘅燈籠" },
+  { id: "butterfly-garden", name: "蝴蝶花園", img: "img/env/reward-butterfly-garden.webp", x: 255, y: 2195, w: 250, flat: true, pose: "play", intro: "公園角落嘅花槽，蝴蝶成日嚟探" },
+  { id: "hammock", name: "貓吊床", img: "img/env/reward-hammock.webp", x: 745, y: 2195, w: 235, pose: "sleep", intro: "搖下搖下瞓晏覺，邊個霸到邊個贏" },
+  { id: "cat-grass", name: "貓草花槽", img: "img/env/reward-cat-grass.webp", x: 1970, y: 1392, w: 190, flat: true, pose: "sit", intro: "新鮮貓草，食完開心到打滾" },
+];
+const FACILITY_BY_ID = Object.fromEntries(FACILITIES.map((f) => [f.id, f]));
 const EXTRA_PROPS = [
   { img: "img/env/bench-lamp.webp", x: 1520, y: 1370, w: 260, step: 0 },
   { img: "img/env/bench-lamp.webp", x: 260, y: 610, w: 250, step: 5 },
@@ -264,6 +279,11 @@ function buildScene() {
   for (const s of SHOPS) addProp(s);
   for (const [kind, m] of Object.entries(ENV_META))
     addProp({ ...m, id: `env-${kind}`, step: envSteps[kind] ?? 0, name: null });
+  for (const f of FACILITIES) {
+    const el = addProp({ ...f, id: `reward-${f.id}`, step: 0, name: null });
+    el.dataset.facility = f.id;
+    el.style.display = "none";
+  }
   const catsBox = document.createElement("div");
   catsBox.id = "cats";
   catsBox.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none";
@@ -313,6 +333,30 @@ function detectRewards(st) {
   if (rewards.length) setTimeout(maybeShowCelebration, 450);
 }
 
+function grantedFacilities() { return state.overageGranted || []; }
+function detectOverage() {
+  const extras = L.totalExtras(state, today());
+  if (state.overageGranted === null || state.overageGranted === undefined) {
+    // Pre-v4 upgrade: convert past extras into facilities silently —
+    // no celebration flood; backup slots already counted by freezeBank.
+    state.overageGranted = L.grantDuePackages([], extras, FACILITIES.map((f) => f.id), today()).granted;
+    save();
+    return;
+  }
+  const { granted, fresh } = L.grantDuePackages(state.overageGranted, extras, FACILITIES.map((f) => f.id), today());
+  if (!fresh.length) return;
+  state.overageGranted = granted;
+  const rewards = fresh.map((g) => {
+    const f = FACILITY_BY_ID[g.facilityId];
+    return { ...L.makeReward(g.pkg, [
+      { type: "facility", id: f.id, name: f.name + (g.level > 1 ? " ✨升級" : ""), sub: f.intro, img: f.img, x: f.x, y: f.y - 60 },
+      { type: "freeze", id: "freeze", name: "保底格 +1 🎫", sub: "存起嚟，第日唔夠格可以補返", emoji: "🎫", x: f.x, y: f.y - 60 },
+    ], "overage"), id: `overage-${g.pkg}` };
+  });
+  state.rewardQueue = L.enqueueRewards(state.rewardQueue, rewards);
+  save();
+  setTimeout(maybeShowCelebration, 450);
+}
 function render() {
   const st = steps(), wk = L.weekKey(today()), ws = L.weekState(state, wk);
   $("#version").textContent = VERSION + (syncConfigured ? "" : " · 本機模式");
@@ -321,8 +365,11 @@ function render() {
   $("#lamps").innerHTML = L.PEOPLE.map((p) =>
     `<span class="lamp ${ws.per[p].done ? "lit" : ""}">${ws.per[p].done ? "🏮" : "🕯️"} ${L.PERSON_LABEL[p]}</span>`).join("");
   detectRewards(st);
+  detectOverage();
+  const grantedIds = new Map(grantedFacilities().map((g) => [g.facilityId, g.level]));
   document.querySelectorAll(".prop").forEach((el) => {
-    const unlocked = st >= +el.dataset.step;
+    const unlocked = el.dataset.facility ? grantedIds.has(el.dataset.facility) : st >= +el.dataset.step;
+    if (el.dataset.facility) el.classList.toggle("reward-upgraded", (grantedIds.get(el.dataset.facility) || 1) > 1);
     el.style.display = unlocked ? "" : "none";
     if (unlocked) {
       const img = el.querySelector("img");
@@ -335,14 +382,7 @@ function render() {
   document.querySelectorAll(".map-path").forEach((g) => {
     g.style.display = st >= +g.dataset.step ? "" : "none";
   });
-  // Overage flowers live in the park and grass verges only — never on
-  // pavements or roads.
-  const deco = Math.min(L.decorations(state, today()), 48);
-  const decoSpots = [];
-  for (let i = 0; i < 24; i++) decoSpots.push([240 + (i % 12) * 165, 1135 + Math.floor(i / 12) * 46]);
-  for (let i = 0; i < 24; i++) decoSpots.push([1080 + (i % 8) * 155, 1625 + Math.floor(i / 8) * 44]);
-  $("#deco").innerHTML = decoSpots.slice(0, deco).map(([x, y], i) =>
-    `<g><circle cx="${x}" cy="${y}" r="11" fill="${["#c96f4a", "#e8dcc0", "#d9a441"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4.5" fill="#8a5a3b"/></g>`).join("");
+  $("#deco").innerHTML = "";
   syncAgents(WORLD.cats.filter((c) => st >= c.step && rareVisible(c)));
   renderProgress(ws, st, next);
   renderWeekbar(ws);
@@ -364,25 +404,44 @@ function renderProgress(ws, st, next) {
   const label = ws.paused ? "今個星期暫停中 🌿"
     : next === null ? `今週 ${done}/${total} · 世界完整喇`
     : `今週 ${done}/${total} · 完成解鎖新驚喜`;
-  const dt = L.decorationTrack(state, today());
+  const dt = L.overageTrack(state, today());
   $("#progress").innerHTML = `
     <div class="prog-row"><span class="prog-label">${label}</span>
       <div class="prog-track"><div class="prog-fill" style="width:${done / total * 100}%"></div></div>
       <span class="prog-end">${endIcon}</span></div>
-    <div class="prog-row"><span class="prog-label">超額裝飾 🌸 Lv.${dt.level} · 再 ${dt.need} 次超額升級</span>
+    <div class="prog-row" id="prog-overage" title="睇貓咪世界旅程"><span class="prog-label">超額包裹 🎁 · 再 ${dt.need} 次超額開包裹</span>
       <div class="prog-track"><div class="prog-fill deco" style="width:${dt.into / 3 * 100}%"></div></div>
-      <span class="prog-end">🌸</span></div>`;
+      <span class="prog-end">🎁</span></div>
+    <div class="prog-row" id="prog-timeline" title="睇貓咪世界旅程"><span class="prog-label">🗺️ 貓咪世界旅程</span>
+      <div class="prog-track"><div class="prog-fill" style="width:${next === null ? 100 : Math.min(100, st / Math.max(1, next) * 100)}%"></div></div>
+      <span class="prog-end">🐾</span></div>`;
+  $("#prog-overage").addEventListener("click", () => openTimeline("overage"));
+  $("#prog-timeline").addEventListener("click", () => openTimeline("all"));
 }
 const TYPE_LABEL = { run: "🏃 跑步", stretch: "🧘 拉筋", baduanjin: "☯️ 八段錦", yoga: "🌿 Yoga", walk: "🚶 行路", other: "💪 其他" };
 const KIND_LABEL = { run: ["跑步格", "run"], free: ["自由格", "free"], extra: ["超額 🌸", "extra"], sub: ["未計格", ""] };
+function esc(t) {
+  return String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function typeLabel(e) {
+  if (e.type === "other" && e.customType) return `💪 ${esc(e.customType)}`;
+  return TYPE_LABEL[e.type] || esc(e.type);
+}
 function openHistory(person) {
-  const h = L.historyFor(state, person, today());
-  const rows = h.entries.map((e) => {
-    const [kl, kc] = KIND_LABEL[e.kind];
-    return `<div class="hist-row"><div class="hd">${e.date.slice(5)}</div>
-      <div class="ht">${TYPE_LABEL[e.type] || e.type} · ${e.minutes} 分鐘</div>
-      <span class="hist-kind ${kc}">${kl}</span></div>`;
-  }).join("");
+  const h = L.historyGrouped(state, person, today());
+  const editable = !state.me || state.me === person;
+  const typeChips = h.byType.map((t) =>
+    `<span class="hist-type-chip">${typeLabel(t)} · ${t.sessions} 次 · ${t.minutes} 分${t.distanceKm ? ` · ${t.distanceKm.toFixed(1)} km` : ""}</span>`).join("");
+  const weeksHtml = h.weeks.map((w) => `
+    <div class="hist-week">${w.week} 嗰個星期 <span>${w.entries.length} 次 · ${w.minutes} 分鐘</span></div>
+    ${w.entries.map((e) => {
+      const [kl, kc] = KIND_LABEL[e.kind];
+      return `<div class="hist-row"><div class="hd">${e.date.slice(5)}<br>${esc(e.time || "")}</div>
+        <div class="hist-main"><div class="ht">${typeLabel(e)} · ${e.minutes} 分鐘${e.distanceKm ? ` · ${e.distanceKm} km` : ""}</div>
+        ${e.note ? `<div class="hist-note">💬 ${esc(e.note)}</div>` : ""}</div>
+        <span class="hist-kind ${kc}">${kl}</span>
+        ${editable ? `<button class="hist-edit" data-edit="${e.id}">✏️ 改</button>` : ""}</div>`;
+    }).join("")}`).join("");
   $("#history-detail").innerHTML = `
     <h2>${L.PERSON_LABEL[person]}嘅運動紀錄 📋</h2>
     <div class="hist-head">
@@ -390,12 +449,15 @@ function openHistory(person) {
       <div class="hist-stat"><b>${h.totalMinutes}</b><span>總分鐘</span></div>
       <div class="hist-stat"><b>${h.completedWeeks.length}</b><span>完成週數 🔥</span></div>
     </div>
-    ${rows || `<div class="hist-empty">仲未有紀錄 🐱<br>做完運動㩒「我做咗」打卡啦</div>`}`;
+    ${typeChips ? `<div class="hist-types">${typeChips}</div>` : ""}
+    ${weeksHtml || `<div class="hist-empty">仲未有紀錄 🐱<br>做完運動㩒「我做咗」打卡啦</div>`}`;
   openSheet("#sheet-history");
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-history]");
   if (b) openHistory(b.dataset.history);
+  const ed = e.target.closest("[data-edit]");
+  if (ed) openEditCheckin(ed.dataset.edit);
 });
 function renderPhase() {
   const h = new Date().getHours();
@@ -557,6 +619,15 @@ function choose(a, now) {
   const night = new Date().getHours() >= 22 || new Date().getHours() < 6;
   const r = Math.random();
   a.pair = null;
+  a.facility = null;
+  const facilities = grantedFacilities().map((g) => FACILITY_BY_ID[g.facilityId]).filter(Boolean);
+  if (facilities.length && r < 0.2) {
+    const f = facilities[Math.floor(Math.random() * facilities.length)];
+    a.facility = f;
+    a.tx = f.x + rnd(-46, 46); a.ty = f.y + rnd(6, 42);
+    a.state = "walk"; setPose(a, "walk"); a.until = now + 20000;
+    return;
+  }
   if (r < t.sleep + (night ? 0.3 : 0)) {
     a.state = "sleep"; setPose(a, "sleep"); a.until = now + rnd(9000, 22000);
   } else if (r < t.sleep + t.play && Math.random() < 0.55) {
@@ -667,7 +738,15 @@ function tick(now) {
     else if (now > a.until) choose(a, now);
     else if (a.state === "walk") {
       setPose(a, "walk");
-      if (moveToward(a, a.tx, a.ty, t.speed, dt)) a.until = 0;
+      if (moveToward(a, a.tx, a.ty, t.speed, dt)) {
+        if (a.facility) {
+          // Arrived at an overage facility: use it (stationary pose).
+          setPose(a, a.facility.pose || "sit");
+          a.state = "idle"; a.until = now + rnd(6000, 13000);
+          if (Math.random() < 0.6) hearts(a.x, a.y, 2);
+          a.facility = null;
+        } else a.until = 0;
+      }
     } else if (a.state === "chase-bug") {
       const dist = Math.hypot(butterfly.x - a.x, butterfly.y + 46 - a.y);
       const decision = L.chaseDecision(dist, a.pose);
@@ -847,14 +926,17 @@ function showCelebration(reward) {
       style="animation-delay:${(i % 5) * 0.11}s">`).join("");
   $("#cel-items").innerHTML = reward.items.map((i) => `
     <div class="cel-item">
-      <div class="cel-img-wrap"><img src="${i.img}" alt=""></div>
+      <div class="cel-img-wrap">${i.emoji ? `<span class="cel-emoji">${i.emoji}</span>` : `<img src="${i.img}" alt="">`}</div>
       <div class="cel-name">${i.name}</div>
       <div class="cel-sub">${i.sub}</div>
     </div>`).join("");
   const card = $("#cel-card");
   card.classList.remove("revealed");
-  $("#cel-flame").textContent = "🔥 今個星期 6 格完成晒！";
-  $("#cel-text").textContent = "貓咪世界有新嘢出現咗…㩒下張卡睇下係咩 👀";
+  const isOverage = reward.kind === "overage";
+  $("#cel-flame").textContent = isOverage ? "🎁 超額神秘包裹到咗！" : "🔥 今個星期 6 格完成晒！";
+  $("#cel-text").textContent = isOverage
+    ? "你哋超額運動換嚟嘅包裹…㩒下張卡打開佢 👀"
+    : "貓咪世界有新嘢出現咗…㩒下張卡睇下係咩 👀";
   const remaining = L.pendingRewards(state.rewardQueue).length;
   $("#cel-close").textContent = remaining > 1 ? "下一個獎勵" : "遲啲先";
   const confetti = $("#cel-confetti");
@@ -865,13 +947,16 @@ function showCelebration(reward) {
     return `<span style="left:${left}%;animation-delay:${delay}s;animation-duration:${dur}s;font-size:${size}px">${ch}</span>`;
   }).join("");
   $("#celebration").classList.remove("hidden");
-  setTimeout(revealCelebration, reducedMotion ? 60 : 820);
+  // Overage package is tap-to-open; weekly unlock auto-reveals.
+  if (reward.kind !== "overage") setTimeout(revealCelebration, reducedMotion ? 60 : 820);
 }
 function revealCelebration() {
   if (!currentReward) return;
   $("#cel-card").classList.add("revealed");
   const names = currentReward.items.map((i) => i.name).join("、");
-  $("#cel-text").textContent = `解鎖咗：${names} 🎉 世界又大咗少少喇！`;
+  $("#cel-text").textContent = currentReward.kind === "overage"
+    ? `開到：${names} 🎉 貓咪即刻去玩喇！`
+    : `解鎖咗：${names} 🎉 世界又大咗少少喇！`;
 }
 function finishCelebration(goToMap) {
   if (!currentReward) return;
@@ -921,7 +1006,7 @@ function toast(msg) {
 
 // ---------- check-in ----------
 const TYPES = [["run", "🏃 跑步"], ["stretch", "🧘 拉筋"], ["baduanjin", "☯️ 八段錦"], ["yoga", "🌿 Yoga"], ["walk", "🚶 行路"], ["other", "💪 其他"]];
-const ci = { person: null, type: "stretch", minutes: 10, when: "today" };
+const ci = { person: null, type: "stretch", minutes: 10, when: "today", editingId: null };
 function seg(el, options, get, set) {
   el.innerHTML = "";
   for (const [v, label] of options) {
@@ -936,13 +1021,51 @@ function ciHint() {
   if (ci.type === "run" && ci.minutes >= 30) el.textContent = "呢次會計入跑步格 🏃";
   else if (ci.minutes >= 10) el.textContent = "呢次會計入自由格（或者超額獎勵）🐾";
   else el.textContent = "少過 10 分鐘唔會計格㗎，郁多陣啦 😼";
+  $("#ci-custom-wrap").classList.toggle("hidden", ci.type !== "other");
+  $("#ci-dist-wrap").classList.toggle("hidden", ci.type !== "run");
 }
-function openCheckin() {
-  ci.person = state.me || "dennis";
+function localDatetimeValue(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function fillCheckinForm() {
   seg($("#ci-person"), L.PEOPLE.map((p) => [p, L.PERSON_LABEL[p]]), () => ci.person, (v) => ci.person = v);
   seg($("#ci-type"), TYPES, () => ci.type, (v) => { ci.type = v; if (v === "run" && ci.minutes < 30) ci.minutes = 30; syncMinutes(); });
-  seg($("#ci-when"), [["today", "今日"], ["yesterday", "尋日（補打卡）"]], () => ci.when, (v) => ci.when = v);
+  seg($("#ci-when"), [["today", "今日"], ["yesterday", "尋日（補打卡）"]], () => ci.when, (v) => {
+    ci.when = v;
+    const d = new Date(); if (v === "yesterday") d.setDate(d.getDate() - 1);
+    $("#ci-datetime").value = localDatetimeValue(d);
+  });
   syncMinutes(); ciHint();
+}
+function openCheckin() {
+  ci.editingId = null;
+  ci.person = state.me || "dennis";
+  ci.type = "stretch"; ci.minutes = 10; ci.when = "today";
+  $("#ci-datetime").value = localDatetimeValue(new Date());
+  $("#ci-custom").value = ""; $("#ci-note").value = ""; $("#ci-dist").value = "";
+  $("#ci-min-custom").value = "";
+  $("#ci-details").open = false;
+  $("#ci-delete").classList.add("hidden");
+  $("#ci-submit").textContent = "完成打卡";
+  fillCheckinForm();
+  openSheet("#sheet-checkin");
+}
+function openEditCheckin(id) {
+  const rec = state.checkins.find((c) => c.id === id);
+  if (!rec) return;
+  ci.editingId = id;
+  ci.person = rec.person; ci.type = rec.type; ci.minutes = rec.minutes;
+  ci.when = rec.date === today() ? "today" : "yesterday";
+  $("#ci-datetime").value = `${rec.date}T${rec.time || "12:00"}`;
+  $("#ci-custom").value = rec.customType || "";
+  $("#ci-note").value = rec.note || "";
+  $("#ci-dist").value = rec.distanceKm ?? "";
+  $("#ci-min-custom").value = [10, 15, 20, 30, 45].includes(rec.minutes) ? "" : rec.minutes;
+  $("#ci-details").open = true;
+  $("#ci-delete").classList.remove("hidden");
+  $("#ci-submit").textContent = "儲存修改";
+  fillCheckinForm();
   openSheet("#sheet-checkin");
 }
 function syncMinutes() {
@@ -953,16 +1076,69 @@ $("#ci-min-custom").addEventListener("input", (e) => {
   if (v > 0) { ci.minutes = v; syncMinutes(); ciHint(); }
 });
 $("#btn-checkin").addEventListener("click", openCheckin);
+$("#ci-delete").addEventListener("click", () => {
+  if (!ci.editingId) return;
+  if (!confirm("真係刪除呢次運動紀錄？刪咗冇得返轉頭㗎。")) return;
+  state.checkins = state.checkins.filter((c) => c.id !== ci.editingId);
+  ci.editingId = null;
+  save(); closeSheets(); render();
+  toast("紀錄刪咗 🐾（世界唔會縮細，解鎖咗嘅嘢保留）");
+});
+function celebrateExtras() {
+  // Immediate feedback for an extra session: cats hop, hearts everywhere.
+  let i = 0;
+  for (const a of agents.values()) {
+    if (a.state === "sleep" || i >= 5) continue;
+    i += 1;
+    a.state = "react"; a.until = performance.now() + 1250; a.pair = null;
+    setPose(a, "play");
+    a.el.classList.remove("react"); void a.el.offsetWidth; a.el.classList.add("react");
+    hearts(a.x, a.y, 3);
+    setTimeout(() => { if (a.state === "react") { a.state = "idle"; a.until = 0; } }, 1250);
+  }
+  hearts(PLAZA.x, PLAZA.y, 5);
+}
 $("#ci-submit").addEventListener("click", () => {
   if (ci.minutes < 10) { toast("少過 10 分鐘唔會計格㗎 😼"); return; }
-  const date = ci.when === "yesterday" ? L.addDays(today(), -1) : today();
-  state.checkins.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-    person: ci.person, type: ci.type, minutes: ci.minutes, date, ts: Date.now() });
+  const extrasBefore = L.totalExtras(state, today());
+  const dtVal = $("#ci-datetime").value;
+  let date, time, ts;
+  if (dtVal) {
+    const d = new Date(dtVal);
+    date = L.dateKey(d);
+    time = dtVal.slice(11, 16);
+    ts = d.getTime();
+  } else {
+    date = ci.when === "yesterday" ? L.addDays(today(), -1) : today();
+    const now = new Date();
+    time = localDatetimeValue(now).slice(11, 16);
+    ts = Date.now();
+  }
+  const dist = parseFloat($("#ci-dist").value);
+  const record = L.normaliseCheckin({
+    id: ci.editingId || (Date.now() + "-" + Math.random().toString(36).slice(2, 7)),
+    person: ci.person, type: ci.type, minutes: ci.minutes, date, time, ts,
+    customType: ci.type === "other" ? $("#ci-custom").value.trim() : "",
+    note: $("#ci-note").value.trim(),
+    distanceKm: ci.type === "run" && dist > 0 ? dist : null,
+  });
+  if (ci.editingId) {
+    state.checkins = state.checkins.map((c) => (c.id === ci.editingId ? record : c));
+    ci.editingId = null;
+    save(); closeSheets(); render();
+    toast("紀錄改好喇 ✏️");
+    return;
+  }
+  state.checkins.push(record);
   save(); closeSheets(); render();
   const ws = L.weekState(state, L.weekKey(today()));
+  const extrasAfter = L.totalExtras(state, today());
   if (L.pendingRewards(state.rewardQueue).length) {
-    // Weekly unlock: full celebration screen takes over (render queued it).
     setTimeout(maybeShowCelebration, 380);
+  } else if (extrasAfter > extrasBefore) {
+    celebrateExtras();
+    const t = L.overageTrack(state, today());
+    toast(`超額運動！🎁 再 ${t.need} 次超額就開神秘包裹`);
   } else {
     hearts(PLAZA.x, PLAZA.y, 4);
     toast(ws.complete ? "🎉 今個星期 6 格完成晒！" :
@@ -1021,6 +1197,71 @@ function openCat(cat) {
   openSheet("#sheet-cat");
 }
 
+// ---------- unlock timeline ----------
+// Past unlocks exact; future ONLY next 3 anonymous silhouettes + dotted
+// continuation. No names/types/timing/total count for the future.
+let tlFilter = "all";
+function openTimeline(filter = "all") {
+  tlFilter = filter;
+  seg($("#tl-filters"), [["all", "全部"], ["world", "🌿 世界"], ["overage", "🎁 超額"]],
+    () => tlFilter, (v) => openTimeline(v));
+  const st = steps();
+  const entries = [];
+  for (const { step, date } of L.completedWeekDates(state, today())) {
+    if (step > st) continue;
+    for (const item of rewardItemsForStep(step))
+      entries.push({ kind: "world", date, item });
+  }
+  for (const g of grantedFacilities()) {
+    const f = FACILITY_BY_ID[g.facilityId];
+    if (f) entries.push({ kind: "overage", date: g.date, item: {
+      type: "facility", id: f.id, name: f.name + (g.level > 1 ? " ✨升級" : ""),
+      sub: "超額包裹開出嚟嘅設施", img: f.img, x: f.x, y: f.y - 60 } });
+  }
+  entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const shown = entries.filter((e) => tlFilter === "all" || e.kind === tlFilter);
+  const ws = L.weekState(state, L.weekKey(today()));
+  const silhouettes = tlFilter === "overage" ? [] : L.futureSilhouettes(st, milestoneSteps, 3);
+  const hasMore = milestoneSteps.some((m) => m > st);
+  $("#timeline-detail").innerHTML = `<div class="tl">
+    ${shown.map((e, i) => `
+      <div class="tl-item ${e.kind}" data-tl="${i}">
+        <div class="tl-img"><img src="${e.item.img}" alt=""></div>
+        <div class="tl-body"><div class="tl-name">${esc(e.item.name)}</div>
+        <div class="tl-sub">${esc(e.item.sub || "")}</div></div>
+        <div class="tl-date">${e.date}</div>
+      </div>`).join("")}
+    ${tlFilter !== "overage" ? `
+      <div class="tl-item current">
+        <div class="tl-img">🐾</div>
+        <div class="tl-body"><div class="tl-name">而家進行中</div>
+        <div class="tl-sub">今個星期完成咗 ${ws.slotsDone}/6 格，繼續努力就會有新驚喜</div></div>
+        <div class="tl-date">${today()}</div>
+      </div>
+      ${silhouettes.map(() => `
+        <div class="tl-item silhouette">
+          <div class="tl-img">🐱</div>
+          <div class="tl-body"><div class="tl-name">？？？</div>
+          <div class="tl-sub">未解鎖，保持神秘…</div></div>
+        </div>`).join("")}
+      ${hasMore ? `<div class="tl-ellipsis">···</div>` : ""}` : ""}
+    ${!shown.length && tlFilter === "overage" ? `<div class="hist-empty">仲未開過超額包裹 🎁<br>每超額運動 3 次就有一個神秘包裹</div>` : ""}
+  </div>`;
+  document.querySelectorAll("[data-tl]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const e = shown[+el.dataset.tl];
+      if (!e) return;
+      if (e.item.type === "cat") {
+        const cat = WORLD.cats.find((c) => c.code === e.item.id);
+        if (cat) { openCat(cat); return; }
+      }
+      closeSheets();
+      flyTo(e.item.x, e.item.y);
+    });
+  });
+  openSheet("#sheet-timeline");
+}
+
 // ---------- settings ----------
 $("#btn-settings").addEventListener("click", () => { renderSettings(); openSheet("#sheet-settings"); });
 function renderSettings() {
@@ -1037,7 +1278,7 @@ function renderSettings() {
     toast(ws.paused ? "取消暫停，繼續努力 🐾" : "今個星期暫停，唔催你，好好休息 🌿");
   };
   const bank = L.freezeBank(state, today());
-  $("#bank-status").textContent = `保底格存貨：${bank} 格（每 3 次超額運動換 1 格；已超額 ${L.totalExtras(state, today())} 次）`;
+  $("#bank-status").textContent = `保底格存貨：${bank} 格（每 3 次超額運動開 1 個神秘包裹＋換 1 格保底；已超額 ${L.totalExtras(state, today())} 次，已開 ${grantedFacilities().length} 個包裹）`;
   const fa = $("#freeze-area"); fa.innerHTML = "";
   if (bank > 0) {
     for (const p of L.PEOPLE) {
