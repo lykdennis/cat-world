@@ -182,6 +182,7 @@ export function emptyState() {
     joinedAt: {},
     rewardQueue: [],
     rewardBaselineStep: 0,
+    overageGranted: null, // null = pre-v4, migrate silently
     reminderHour: 20,
   };
 }
@@ -241,4 +242,99 @@ export function crossedMilestones(prevStep, newStep, milestoneSteps) {
 export function unlockedRadius(step, maxStep = 25) {
   const t = Math.min(1, Math.max(0, step / maxStep));
   return Math.round(540 + 620 * Math.pow(t, 0.72));
+}
+
+// ---------- v4 Phase 2: overage packages, records, timeline ----------
+
+// Every 3 extra sessions earn one mystery package (and one freeze slot,
+// counted separately by freezeBank). Packages never accelerate cat unlocks.
+export function packagesDue(extras) {
+  return Math.floor(Math.max(0, extras) / 3);
+}
+export function overageTrack(state, todayStr) {
+  const extras = totalExtras(state, todayStr);
+  return { extras, into: extras % 3, need: 3 - (extras % 3), due: packagesDue(extras) };
+}
+
+// Random facility not yet granted; when the pool is exhausted, cycle to
+// the least-upgraded facility as an "upgrade" instead of a duplicate.
+export function pickFacility(poolIds, granted, rand = Math.random) {
+  const counts = new Map(poolIds.map((id) => [id, 0]));
+  for (const g of granted || []) if (counts.has(g.facilityId)) counts.set(g.facilityId, counts.get(g.facilityId) + 1);
+  const min = Math.min(...counts.values());
+  const candidates = poolIds.filter((id) => counts.get(id) === min);
+  const facilityId = candidates[Math.floor(rand() * candidates.length) % candidates.length];
+  return { facilityId, level: min + 1 };
+}
+
+// Grant any packages now due beyond those already granted. Returns the
+// newly granted entries (empty when nothing new). World only grows:
+// deleting check-ins never claws a granted facility back.
+export function grantDuePackages(granted, extras, poolIds, dateStr, rand = Math.random) {
+  const out = [...(granted || [])];
+  const fresh = [];
+  while (out.length < packagesDue(extras)) {
+    const pick = pickFacility(poolIds, out, rand);
+    const entry = { facilityId: pick.facilityId, level: pick.level, pkg: out.length + 1, date: dateStr };
+    out.push(entry); fresh.push(entry);
+  }
+  return { granted: out, fresh };
+}
+
+// Normalise a check-in record (migration + edits): fill Phase 2 fields
+// without losing anything from older versions.
+export function normaliseCheckin(c) {
+  const ts = c.ts || Date.now();
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return {
+    ...c,
+    ts,
+    date: c.date || dateKey(d),
+    time: c.time || `${p(d.getHours())}:${p(d.getMinutes())}`,
+    customType: c.customType || "",
+    note: c.note || "",
+    distanceKm: typeof c.distanceKm === "number" && c.distanceKm > 0 ? c.distanceKm : null,
+  };
+}
+export function migrateRecords(checkins) {
+  return (checkins || []).map(normaliseCheckin);
+}
+
+// History grouped by week (newest week first) with per-type totals.
+export function historyGrouped(state, person, todayStr) {
+  const h = historyFor(state, person, todayStr);
+  const weeks = [];
+  const byWeek = new Map();
+  for (const e of h.entries) {
+    if (!byWeek.has(e.week)) { const w = { week: e.week, entries: [], minutes: 0 }; byWeek.set(e.week, w); weeks.push(w); }
+    const w = byWeek.get(e.week);
+    w.entries.push(e); w.minutes += e.minutes;
+  }
+  const byType = {};
+  for (const e of h.entries) {
+    const key = e.type === "other" && e.customType ? `other:${e.customType}` : e.type;
+    byType[key] = byType[key] || { type: e.type, label: e.customType || "", sessions: 0, minutes: 0, distanceKm: 0 };
+    byType[key].sessions += 1; byType[key].minutes += e.minutes;
+    if (e.distanceKm) byType[key].distanceKm += e.distanceKm;
+  }
+  return { ...h, weeks, byType: Object.values(byType).sort((a, b) => b.minutes - a.minutes) };
+}
+
+// Completed weeks in chronological order with an approximate completion
+// date (latest check-in date inside that week) for the timeline.
+export function completedWeekDates(state, todayStr) {
+  return weekRange(state, todayStr)
+    .filter((w) => weekState(state, w).complete)
+    .map((w, i) => {
+      const dates = state.checkins.filter((c) => weekKey(c.date) === w).map((c) => c.date).sort();
+      return { step: i + 1, week: w, date: dates.length ? dates[dates.length - 1] : w };
+    });
+}
+
+// Future timeline entries: ONLY the next `count` milestone steps, as
+// anonymous silhouettes — no names, types, or total count leak.
+export function futureSilhouettes(steps, milestoneSteps, count = 3) {
+  return milestoneSteps.filter((s) => s > steps).sort((a, b) => a - b)
+    .slice(0, count).map(() => ({ silhouette: true }));
 }
