@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>貓咪世界 · 夫妻運動習慣</title>
+<meta name="theme-color" content="#f7e8c9">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div class="hud-left">
+      <div id="flame" title="共同火焰（週）">🔥 <span id="flame-n">0</span> 週</div>
+      <div id="next-chip" class="chip"></div>
+    </div>
+    <div class="hud-right">
+      <div id="lamps"></div>
+      <div id="version">v1.0</div>
+    </div>
+  </header>
+
+  <div id="reminder" class="hidden"></div>
+  <div id="arrival" class="hidden"></div>
+
+  <main id="viewport">
+    <div id="world">
+      <svg id="scene" viewBox="0 0 1600 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="cats"></div>
+      <div id="fog"></div>
+      <div id="phase"></div>
+    </div>
+    <button id="zoom-reset" title="全貌">全貌</button>
+  </main>
+
+  <section id="weekbar"></section>
+
+  <nav id="bottombar">
+    <button id="btn-checkin" class="primary">🐾 我做咗</button>
+    <button id="btn-heart">💗 鼓勵</button>
+    <button id="btn-book">📖 圖鑑</button>
+    <button id="btn-settings">⚙️ 設定</button>
+  </nav>
+</div>
+
+<div id="sheet-backdrop" class="hidden"></div>
+
+<section id="sheet-checkin" class="sheet hidden" role="dialog" aria-label="打卡">
+  <h2>我做咗運動 🐾</h2>
+  <div class="field"><label>邊個做？</label><div id="ci-person" class="seg"></div></div>
+  <div class="field"><label>做咗咩？</label><div id="ci-type" class="chips"></div></div>
+  <div class="field"><label>做咗幾耐？（分鐘）</label>
+    <div id="ci-min" class="chips"></div>
+    <input id="ci-min-custom" type="number" min="1" max="600" inputmode="numeric" placeholder="自訂分鐘">
+  </div>
+  <div class="field"><label>幾時做？</label><div id="ci-when" class="seg"></div></div>
+  <p id="ci-hint" class="hint"></p>
+  <div class="sheet-actions">
+    <button class="ghost" data-close>取消</button>
+    <button id="ci-submit" class="primary">完成打卡</button>
+  </div>
+</section>
+
+<section id="sheet-heart" class="sheet hidden" role="dialog" aria-label="鼓勵對方">
+  <h2>俾啲鼓勵對方 💗</h2>
+  <div id="heart-presets" class="preset-list"></div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<section id="sheet-book" class="sheet tall hidden" role="dialog" aria-label="貓咪圖鑑">
+  <h2>貓咪圖鑑 📖 <span id="book-count" class="hint"></span></h2>
+  <div id="book-grid"></div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<section id="sheet-cat" class="sheet tall hidden" role="dialog" aria-label="貓咪資料">
+  <div id="cat-detail"></div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<section id="sheet-settings" class="sheet tall hidden" role="dialog" aria-label="設定">
+  <h2>設定 ⚙️</h2>
+  <div class="field"><label>呢部機係邊個用？</label><div id="set-me" class="seg"></div></div>
+  <div class="field"><label>每日提醒時間</label>
+    <select id="set-hour"></select>
+    <button id="btn-push" class="ghost">開啟推送通知</button>
+    <p id="push-status" class="hint"></p>
+  </div>
+  <div class="field"><label>今個星期</label>
+    <button id="btn-pause" class="ghost"></button>
+    <div id="freeze-area"></div>
+    <p id="bank-status" class="hint"></p>
+  </div>
+  <div class="field"><label>同步</label><p id="sync-status" class="hint"></p>
+    <div id="auth-area"></div>
+  </div>
+  <div class="field"><label>備份</label>
+    <button id="btn-export" class="ghost">匯出 JSON</button>
+    <label class="ghost file-label">匯入 JSON<input id="import-file" type="file" accept="application/json" hidden></label>
+  </div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<div id="toast" class="hidden"></div>
+
+<script src="config.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
