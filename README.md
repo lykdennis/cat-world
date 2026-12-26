@@ -3,7 +3,7 @@
 香車街街市貓咪世界：每週每人 3 格（2 格自由 10 分鐘 + 1 格跑步 30 分鐘），
 兩個人完成晒嗰個星期，世界就推進一步，新貓同新環境慢慢出現。
 
-## 而家狀態（v3.0，第一期）
+## 而家狀態（v3.0.1，第一期）
 - 放射式版圖：花店同小廣場喺正中心，其他舖頭／設施／貓地頭一圈圈向外
   擴展；鏡頭開局影住中心，解鎖越多拉得越遠，可拖動／雙指縮放，
   有「返中心」「全貌」掣。未解鎖位置係草地樹林，冇霧、冇劇透剪影。
@@ -45,4 +45,8 @@
 - 邏輯測試：`node tests/logic.test.mjs`（含 sprite 狀態、㩒貓流程、獎勵 queue）
 - 環境／sprite 素材重建：`python3 ../tools/make_v3_assets.py`
 - Service worker 係 network-first，唔好改做 cache-first。
+- v3.0.1 渲染修正（Samsung 縮放時淺藍格）：2400px 世界層唔好加
+  compositor promotion hint；日夜 tint 喺 viewport 層、唔入縮放世界；
+  actors/fx 係零尺寸 anchor 層；貓用 transform 移動；未解鎖 prop
+  唔預先 decode 圖片。
 - 部署：`python3 deploy.py`（獨立 repo + GitHub Pages）。
