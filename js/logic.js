@@ -105,6 +105,41 @@ export function decorations(state, todayStr) {
   return totalExtras(state, todayStr);
 }
 
+// Secondary decoration track: every 3 extras unlock one decoration level.
+export function decorationTrack(state, todayStr) {
+  const extras = totalExtras(state, todayStr);
+  return { extras, level: Math.floor(extras / 3), into: extras % 3, need: 3 - (extras % 3) };
+}
+
+// Per-person exercise history, newest first, each entry classified
+// run slot / free slot / extra / sub-threshold, plus completed weeks.
+export function historyFor(state, person, todayStr) {
+  const mine = state.checkins.filter((c) => c.person === person)
+    .sort((a, b) => a.ts - b.ts);
+  const byWeek = new Map();
+  for (const c of mine) {
+    const wk = weekKey(c.date);
+    if (!byWeek.has(wk)) byWeek.set(wk, []);
+    byWeek.get(wk).push(c);
+  }
+  const entries = [];
+  for (const [wk, list] of byWeek) {
+    let free = 0, run = 0;
+    for (const c of list) {
+      let kind = "sub";
+      if (c.type === "run" && c.minutes >= 30 && run === 0) { run = 1; kind = "run"; }
+      else if (c.minutes >= 10 && free < 2) { free += 1; kind = "free"; }
+      else if (c.minutes >= 10) kind = "extra";
+      entries.push({ ...c, week: wk, kind });
+    }
+  }
+  entries.sort((a, b) => b.ts - a.ts);
+  const completedWeeks = weekRange(state, todayStr)
+    .filter((w) => weekState(state, w).complete);
+  const totalMinutes = mine.reduce((s, c) => s + c.minutes, 0);
+  return { entries, completedWeeks, totalMinutes, sessions: mine.length };
+}
+
 // Next world milestone after current steps (from env+cat step list).
 export function nextMilestone(steps, milestoneSteps) {
   const future = milestoneSteps.filter((s) => s > steps).sort((a, b) => a - b);
