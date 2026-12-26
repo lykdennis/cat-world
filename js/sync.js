@@ -52,7 +52,7 @@ export function pushState(state) {
   if (!client || !householdId) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
-    const { me, lastSeenStep, ...shared } = state; // per-device fields stay local
+    const { me, lastSeenStep, rewardQueue, rewardBaselineStep, ...shared } = state; // per-device fields stay local
     await client.from("cw_household").update({ state: shared, updated_at: new Date().toISOString() }).eq("id", householdId);
   }, 600);
 }
