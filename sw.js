@@ -1,6 +1,6 @@
 // Network-first service worker: always try fresh, fall back to cache offline.
 // Never cache-first (that once trapped an installed app on an old version).
-const CACHE = "cat-world-v1";
+const CACHE = "cat-world-v2";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) =>
