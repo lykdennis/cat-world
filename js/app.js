@@ -2,17 +2,20 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v3.3";
+const VERSION = "v3.4";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // RPG town world: orthogonal street grid on a 2400x2400 map. Shops face
-// south (toward the viewer) in rows with straight streets in front; the
-// flower shop anchors the main street, districts expand grid by grid.
-const CENTRE = { x: 1200, y: 1240 };
-const PLAZA = { x: 1200, y: 1440 };
+// south (toward the viewer) in loose rows with straight streets in front;
+// the flower shop anchors the main street. Spacious, lower density: shops
+// spaced apart with alleys/planters/grass verges, roughly half greenery
+// (park + verges + tree pits), half concrete streets/pavements, open
+// grass/tree edges and only a faint tong-lau hint far at the top.
+const CENTRE = { x: 1200, y: 1120 };
+const PLAZA = { x: 1200, y: 1330 };
 
 let state = load();
 function migrate(raw) {
@@ -55,93 +58,127 @@ function mergeRemote(remote) {
 }
 
 // ---------- world layout ----------
+// Shop rows (base y = shopfront ground line): top 480, main 1220,
+// bottom 1980. Display widths preserve each asset's own aspect ratio
+// (img height:auto, no non-uniform scaling); every shop asset is wider
+// than tall, so displayed height = w / ar < w.
 const SHOPS = [
-  { id: "flower", name: "花店", img: "img/env/flower.webp", x: 1200, y: 1330, w: 460, step: 0, signTop: 38, signLeft: 50, intro: "貓咪世界嘅中心，小金嘅屋企" },
-  { id: "tailor", name: "改衣店", img: "img/env/tailor.webp", x: 725, y: 1330, w: 420, step: 5, signTop: 31, signLeft: 50, intro: "布匹同衣車聲入面嘅貓地頭" },
-  { id: "fruit", name: "水果店", img: "img/env/fruit.webp", x: 1675, y: 1330, w: 420, step: 5, signTop: 31, signLeft: 50, intro: "成日幫手餵貓嘅好鄰居" },
-  { id: "meat", name: "肉檔", img: "img/env/meat.webp", x: 1900, y: 640, w: 420, step: 13, signTop: 31, signLeft: 50, intro: "凍櫃上面係全世界最涼快嘅床" },
-  { id: "piano", name: "琴行", img: "img/env/piano.webp", x: 500, y: 640, w: 420, step: 17, signTop: 31, signLeft: 50, intro: "有冷氣、有琴聲嘅避暑勝地" },
-  { id: "herbal", name: "藥材店", img: "img/env/herbal.webp", x: 1900, y: 2020, w: 420, step: 19, signTop: 31, signLeft: 50, intro: "百子櫃同藥材香入面瞓晏覺" },
-  { id: "plumbing", name: "廁板 · 水喉店", img: "img/env/plumbing.webp", x: 500, y: 2020, w: 420, step: 21, signTop: 31, signLeft: 50, intro: "喉管迷宮入面嘅小小地頭" },
+  { id: "flower", name: "花店", img: "img/env/flower.webp", x: 1200, y: 1220, w: 700, step: 0, signTop: 31, signLeft: 50, intro: "貓咪世界嘅中心，小金嘅屋企" },
+  { id: "tailor", name: "改衣店", img: "img/env/tailor.webp", x: 430, y: 1220, w: 520, step: 5, signTop: 31, signLeft: 50, intro: "布匹同衣車聲入面嘅貓地頭" },
+  { id: "fruit", name: "水果店", img: "img/env/fruit.webp", x: 1970, y: 1220, w: 520, step: 5, signTop: 31, signLeft: 50, intro: "成日幫手餵貓嘅好鄰居" },
+  { id: "meat", name: "肉檔", img: "img/env/meat.webp", x: 1780, y: 480, w: 540, step: 13, signTop: 30, signLeft: 50, intro: "凍櫃上面係全世界最涼快嘅床" },
+  { id: "piano", name: "琴行", img: "img/env/piano.webp", x: 620, y: 480, w: 540, step: 17, signTop: 31, signLeft: 50, intro: "有冷氣、有琴聲嘅避暑勝地" },
+  { id: "herbal", name: "藥材店", img: "img/env/herbal.webp", x: 1950, y: 1980, w: 540, step: 19, signTop: 31, signLeft: 50, intro: "百子櫃同藥材香入面瞓晏覺" },
+  { id: "plumbing", name: "廁板 · 水喉店", img: "img/env/plumbing.webp", x: 1280, y: 1980, w: 540, step: 21, signTop: 31, signLeft: 50, intro: "喉管迷宮入面嘅小小地頭" },
 ];
+// Park pocket: x 140-940, y 1610-2160 (grass, pond, lake, cat facilities).
 const ENV_META = {
-  scratch: { name: "貓抓柱", img: "img/env/scratch.webp", x: 945, y: 1485, w: 115, intro: "磨爪專用，唔好抓花店啲盆栽" },
-  house: { name: "貓屋", img: "img/env/cat-house.webp", x: 1200, y: 695, w: 270, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
-  pond: { name: "小池塘", img: "img/env/pond.webp", x: 800, y: 2120, w: 440, flat: true, intro: "荷葉同蓮花，貓咪飲水望魚嘅地方" },
-  flowers: { name: "花圃", img: "img/env/flower-bed.webp", x: 1200, y: 1680, w: 380, flat: true, intro: "街邊開滿花，蝴蝶都嚟探" },
-  forest: { name: "小樹林", img: "img/env/trees-b.webp", x: 2220, y: 1320, w: 240, intro: "世界邊緣長出嚟嘅樹林" },
-  tree: { name: "貓跳台", img: "img/env/cat-tree.webp", x: 265, y: 1120, w: 185, intro: "最高嗰層係邊個嘅王座，心照啦" },
-  market: { name: "凍櫃", img: "img/env/freezer.webp", x: 1900, y: 815, w: 320, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
-  lookout: { name: "瞭望台", img: "img/env/lookout.webp", x: 1200, y: 355, w: 340, intro: "企喺度可以望晒成個貓咪世界" },
-  lake: { name: "湖泊", img: "img/env/lake.webp", x: 1550, y: 2120, w: 500, flat: true, intro: "世界大到有湖喇，仲有小木橋" },
+  scratch: { name: "貓抓柱", img: "img/env/scratch.webp", x: 885, y: 1375, w: 125, intro: "磨爪專用，唔好抓花店啲盆栽" },
+  house: { name: "貓屋", img: "img/env/cat-house.webp", x: 680, y: 1800, w: 240, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
+  pond: { name: "小池塘", img: "img/env/pond.webp", x: 380, y: 2030, w: 400, flat: true, intro: "荷葉同蓮花，貓咪飲水望魚嘅地方" },
+  flowers: { name: "花圃", img: "img/env/flower-bed.webp", x: 520, y: 2150, w: 360, flat: true, intro: "公園入面開滿花，蝴蝶都嚟探" },
+  forest: { name: "小樹林", img: "img/env/trees-b.webp", x: 2220, y: 1080, w: 330, intro: "世界邊緣長出嚟嘅樹林" },
+  tree: { name: "貓跳台", img: "img/env/cat-tree.webp", x: 850, y: 1900, w: 230, intro: "最高嗰層係邊個嘅王座，心照啦" },
+  market: { name: "凍櫃", img: "img/env/freezer.webp", x: 1580, y: 590, w: 230, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
+  lookout: { name: "瞭望台", img: "img/env/lookout.webp", x: 300, y: 1780, w: 320, intro: "企喺度可以望晒成個貓咪世界" },
+  lake: { name: "湖泊", img: "img/env/lake.webp", x: 730, y: 2060, w: 400, flat: true, intro: "公園入面有個小湖，仲有小木橋" },
 };
 const EXTRA_PROPS = [
-  { img: "img/env/bench-lamp.webp", x: 1520, y: 1500, w: 230, step: 0 },
-  { img: "img/env/bench-lamp.webp", x: 255, y: 825, w: 220, step: 5 },
-  { img: "img/env/flower-bed.webp", x: 700, y: 1680, w: 340, step: 7, flat: true },
-  { img: "img/env/flower-bed.webp", x: 1700, y: 1680, w: 340, step: 7, flat: true },
-  { img: "img/env/trees-c.webp", x: 850, y: 660, w: 270, step: 9, flip: -1 },
-  { img: "img/env/trees.webp", x: 1560, y: 660, w: 285, step: 9, flip: -1 },
-  { img: "img/env/trees-b.webp", x: 2160, y: 1780, w: 235, step: 9, flip: 1 },
-  { img: "img/env/bench-lamp.webp", x: 1200, y: 1965, w: 215, step: 17 },
+  { img: "img/env/bench-lamp.webp", x: 1520, y: 1370, w: 290, step: 0 },
+  { img: "img/env/bench-lamp.webp", x: 260, y: 610, w: 280, step: 5 },
+  { img: "img/env/flower-bed.webp", x: 770, y: 1195, w: 250, step: 7, flat: true },
+  { img: "img/env/flower-bed.webp", x: 1630, y: 1195, w: 250, step: 7, flat: true },
+  { img: "img/env/trees-c.webp", x: 1200, y: 560, w: 300, step: 9, flip: -1 },
+  { img: "img/env/bench-lamp.webp", x: 1080, y: 2110, w: 280, step: 17 },
 ];
-// Three Hong Kong street-tree variants (banyan / camphor / planter), varied
-// by flip/scale only so trunks stay upright and axis-aligned:
-// [x, y, w, variant, flip]
+// Three Hong Kong street-tree variants (banyan / camphor / planter), short
+// round canopies, varied by flip/scale only: [x, y, w, variant, flip]
 const TREE_IMGS = ["img/env/trees.webp", "img/env/trees-b.webp", "img/env/trees-c.webp"];
 const BG_TREES = [
-  [240, 420, 250, 0, 1], [760, 400, 225, 1, -1], [1650, 400, 240, 2, 1],
-  [2180, 430, 255, 0, -1], [230, 820, 230, 1, 1], [2245, 1580, 240, 2, -1],
-  [240, 1780, 235, 2, 1], [760, 2280, 250, 0, 1], [1650, 2280, 230, 1, -1],
-  [2180, 2280, 245, 0, 1],
+  [210, 330, 330, 0, 1], [1010, 300, 300, 1, -1], [1420, 300, 310, 2, 1],
+  [2230, 340, 330, 0, -1], [190, 1010, 310, 1, 1], [2240, 1010, 320, 2, -1],
+  [815, 885, 270, 2, 1], [1585, 885, 280, 0, -1],
+  [220, 1520, 300, 2, 1], [2240, 1520, 310, 1, -1],
+  [300, 2360, 330, 0, 1], [1200, 2380, 310, 1, -1], [2100, 2360, 330, 2, 1],
 ];
 
-function streetBand(y, step) {
-  // One straight RPG street: terrazzo pavement slabs + asphalt strip with
-  // horizontal centre dashes. All edges axis-aligned.
+function streetBand(baseY, step) {
+  // Sensible street cross-section, all axis-aligned: wide terrazzo
+  // pavement (180) in front of the shops, concrete curb (14), then a
+  // wide asphalt road (150) with dashed centre line and drain grates,
+  // then the far curb. No flowers or grass on pavement or road.
+  const pav = baseY, curb = baseY + 180, road = baseY + 194, far = baseY + 344;
+  const grates = [520, 1200, 1880].map((x) =>
+    `<g fill="#5d6a6e"><rect x="${x}" y="${road + 14}" width="92" height="26" rx="6"/>` +
+    [0,1,2,3,4].map((i) => `<rect x="${x + 10 + i * 17}" y="${road + 19}" width="8" height="16" fill="#39444a"/>`).join("") + `</g>`).join("");
   return `<g class="map-path" data-step="${step}">
-    <rect x="140" y="${y}" width="2120" height="210" fill="#e4d8be"/>
-    <rect x="140" y="${y}" width="2120" height="210" fill="url(#slabs)"/>
-    <rect x="140" y="${y + 150}" width="2120" height="60" fill="#8fa3a0"/>
-    <line x1="140" y1="${y + 180}" x2="2260" y2="${y + 180}" stroke="#e8e2cc" stroke-width="7" stroke-dasharray="64 52"/>
-    <rect x="140" y="${y}" width="2120" height="8" fill="#c3b28f"/>
+    <rect x="90" y="${pav}" width="2220" height="180" fill="#e6dbc2"/>
+    <rect x="90" y="${pav}" width="2220" height="180" fill="url(#slabs)"/>
+    <rect x="90" y="${curb}" width="2220" height="14" fill="#b8ab8d"/>
+    <rect x="90" y="${road}" width="2220" height="150" fill="#6d7a80"/>
+    <line x1="90" y1="${road + 75}" x2="2310" y2="${road + 75}" stroke="#efe8d2" stroke-width="8" stroke-dasharray="72 58"/>
+    ${grates}
+    <rect x="90" y="${far}" width="2220" height="14" fill="#b8ab8d"/>
   </g>`;
 }
 function connector(x, y0, y1, step) {
   return `<g class="map-path" data-step="${step}">
-    <rect x="${x}" y="${y0}" width="140" height="${y1 - y0}" fill="#e4d8be"/>
-    <rect x="${x}" y="${y0}" width="140" height="${y1 - y0}" fill="url(#slabs)"/>
+    <rect x="${x}" y="${y0}" width="130" height="${y1 - y0}" fill="#e6dbc2"/>
+    <rect x="${x}" y="${y0}" width="130" height="${y1 - y0}" fill="url(#slabs)"/>
   </g>`;
+}
+function tongLauHint() {
+  // Faint, partial old-building hint far at the top only — muted and
+  // non-enclosing; map edges stay open grass and trees.
+  let blocks = "";
+  const defs = [[330, 560], [980, 640], [1700, 580]];
+  for (const [x, w] of defs) {
+    let wins = "";
+    for (let r = 0; r < 2; r++) for (let c = 0; c < Math.floor(w / 92); c++)
+      wins += `<rect x="${x + 26 + c * 92}" y="${34 + r * 62}" width="46" height="40" fill="#8fa0a4" opacity=".55"/>` +
+        (c % 2 ? `<rect x="${x + 62 + c * 92}" y="${66 + r * 62}" width="34" height="24" fill="#aeb8b4" opacity=".6"/>` : "");
+    blocks += `<g opacity=".5"><rect x="${x}" y="8" width="${w}" height="150" fill="#c9c2ae"/>` +
+      `<rect x="${x}" y="8" width="${w}" height="150" fill="url(#tiles)"/>${wins}` +
+      `<rect x="${x - 8}" y="150" width="${w + 16}" height="14" fill="#a99f86"/></g>`;
+  }
+  return blocks;
 }
 function buildScene() {
   let seed = 42;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-  const tuftD = Array.from({ length: 260 }, () => {
-    const x = 120 + rnd() * 2160, y = 110 + rnd() * 2180;
-    return `M${x.toFixed(1)} ${y.toFixed(1)} q4 -20 10 -27 M${(x + 10).toFixed(1)} ${y.toFixed(1)} q0 -22 -6 -31`;
-  }).join(" ");
-  const tufts = `<path d="${tuftD}" stroke="#6f9a52" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/>`;
-  const patches = Array.from({ length: 40 }, () => {
-    const x = 100 + rnd() * 2000, y = 90 + rnd() * 2100;
-    return `<rect x="${x}" y="${y}" width="${140 + rnd() * 220}" height="${60 + rnd() * 90}" fill="${rnd() > .5 ? "#a9c98b" : "#bfd8a4"}" opacity=".5"/>`;
-  }).join("");
+  // Grass detail only inside green areas (park, verges, open edges) —
+  // never on pavements or roads, and no pale rectangular patches.
+  const greenZones = [
+    [90, 170, 2220, 300], [90, 850, 2220, 350], [90, 1580, 2220, 380],
+    [140, 1610, 800, 550], [90, 2330, 2220, 70],
+    [90, 480, 90, 180], [2220, 480, 90, 180], [90, 1220, 90, 180], [2220, 1220, 90, 180],
+  ];
+  let tuftD = "";
+  for (let i = 0; i < 340; i++) {
+    const [zx, zy, zw, zh] = greenZones[Math.floor(rnd() * greenZones.length)];
+    const x = zx + rnd() * zw, y = zy + rnd() * zh;
+    tuftD += `M${x.toFixed(1)} ${y.toFixed(1)} q4 -18 9 -25 M${(x + 9).toFixed(1)} ${y.toFixed(1)} q0 -20 -5 -28 `;
+  }
+  const tufts = `<path d="${tuftD}" stroke="#6f9a52" stroke-width="4" fill="none" stroke-linecap="round" opacity=".65"/>`;
   $("#scene").innerHTML = `
     <defs>
-      <pattern id="slabs" width="180" height="105" patternUnits="userSpaceOnUse">
-        <path d="M0 0H180V105H0Z" fill="none" stroke="#cbbc9e" stroke-width="5"/>
+      <pattern id="slabs" width="185" height="90" patternUnits="userSpaceOnUse">
+        <path d="M0 0H185V90H0Z" fill="none" stroke="#c9b995" stroke-width="5"/>
+      </pattern>
+      <pattern id="tiles" width="34" height="34" patternUnits="userSpaceOnUse">
+        <path d="M0 0H34V34H0Z" fill="none" stroke="#b3a98f" stroke-width="2"/>
       </pattern>
     </defs>
-    <rect x="0" y="0" width="2400" height="2400" fill="#97ba74"/>
-    ${patches}
-    ${connector(430, 850, 1330, 13)}
-    ${connector(1830, 850, 1330, 13)}
-    ${connector(430, 1540, 2020, 19)}
-    ${connector(1830, 1540, 2020, 19)}
-    ${connector(1130, 850, 1330, 5)}
-    ${connector(1130, 1540, 2020, 7)}
-    ${streetBand(640, 13)}
-    ${streetBand(1330, 0)}
-    ${streetBand(2020, 19)}
+    <rect x="0" y="0" width="2400" height="2400" fill="#9cbd7c"/>
+    ${tongLauHint()}
+    <rect x="140" y="1610" width="800" height="550" fill="#8fb56e"/>
+    <rect x="140" y="1610" width="800" height="550" fill="none" stroke="#d9cba6" stroke-width="16"/>
+    ${connector(750, 660, 1220, 13)}
+    ${connector(1520, 660, 1220, 13)}
+    ${connector(990, 1400, 1980, 19)}
+    ${streetBand(480, 13)}
+    ${streetBand(1220, 0)}
+    ${streetBand(1980, 19)}
     ${tufts}
     <g id="deco"></g>`;
 
@@ -240,11 +277,14 @@ function render() {
   document.querySelectorAll(".map-path").forEach((g) => {
     g.style.display = st >= +g.dataset.step ? "" : "none";
   });
+  // Overage flowers live in the park and grass verges only — never on
+  // pavements or roads.
   const deco = Math.min(L.decorations(state, today()), 48);
-  $("#deco").innerHTML = Array.from({ length: deco }, (_, i) => {
-    const x = 260 + (i % 16) * 122, y = 1372 + Math.floor(i / 16) * 62;
-    return `<g><circle cx="${x}" cy="${y}" r="11" fill="${["#c96f4a", "#e8dcc0", "#d9a441"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4.5" fill="#8a5a3b"/></g>`;
-  }).join("");
+  const decoSpots = [];
+  for (let i = 0; i < 24; i++) decoSpots.push([210 + (i % 8) * 92, 1685 + Math.floor(i / 8) * 42]);
+  for (let i = 0; i < 24; i++) decoSpots.push([240 + (i % 12) * 165, 1135 + Math.floor(i / 12) * 46]);
+  $("#deco").innerHTML = decoSpots.slice(0, deco).map(([x, y], i) =>
+    `<g><circle cx="${x}" cy="${y}" r="11" fill="${["#c96f4a", "#e8dcc0", "#d9a441"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4.5" fill="#8a5a3b"/></g>`).join("");
   syncAgents(WORLD.cats.filter((c) => st >= c.step && rareVisible(c)));
   renderProgress(ws, st, next);
   renderWeekbar(ws);
@@ -647,7 +687,10 @@ function fitRadius(radius, animate = true, centre = CENTRE) {
   else setCentre(centre.x, centre.y, k);
 }
 function fitUnlocked(animate = true) {
-  fitRadius(L.unlockedRadius(steps(), maxStep), animate);
+  // Closer than v3.3 at the start so the flower shop and the starting cat
+  // read large; pulls back as the world unlocks.
+  const r = L.unlockedRadius(steps(), maxStep);
+  fitRadius(415 + (r - 540) * 0.92, animate);
 }
 function flyTo(x, y) {
   const { w, h } = viewportSize();
