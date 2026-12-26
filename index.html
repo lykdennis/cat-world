@@ -18,7 +18,7 @@
     </div>
     <div class="hud-right">
       <div id="lamps"></div>
-      <div id="version">v3.5</div>
+      <div id="version">v4.0</div>
     </div>
   </header>
 
@@ -57,8 +57,19 @@
     <input id="ci-min-custom" type="number" min="1" max="600" inputmode="numeric" placeholder="自訂分鐘">
   </div>
   <div class="field"><label>幾時做？</label><div id="ci-when" class="seg"></div></div>
+  <details id="ci-details">
+    <summary>詳細資料（可選，唔填都得）</summary>
+    <div class="field"><label>日期時間</label><input id="ci-datetime" type="datetime-local"></div>
+    <div class="field hidden" id="ci-custom-wrap"><label>「其他」係做咩？</label>
+      <input id="ci-custom" type="text" maxlength="24" placeholder="例如：游水、踩單車、跳繩"></div>
+    <div class="field hidden" id="ci-dist-wrap"><label>跑咗幾遠？（公里，可選）</label>
+      <input id="ci-dist" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 5.2"></div>
+    <div class="field"><label>備註（俾對方嘅說話 💬）</label>
+      <textarea id="ci-note" rows="2" maxlength="140" placeholder="留句說話俾對方啦…"></textarea></div>
+  </details>
   <p id="ci-hint" class="hint"></p>
   <div class="sheet-actions">
+    <button class="ghost hidden" id="ci-delete">🗑️ 刪除呢次</button>
     <button class="ghost" data-close>取消</button>
     <button id="ci-submit" class="primary">完成打卡</button>
   </div>
@@ -83,6 +94,13 @@
 
 <section id="sheet-history" class="sheet tall hidden" role="dialog" aria-label="運動紀錄">
   <div id="history-detail"></div>
+  <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
+</section>
+
+<section id="sheet-timeline" class="sheet tall hidden" role="dialog" aria-label="貓咪世界旅程">
+  <h2>貓咪世界旅程 🗺️</h2>
+  <div id="tl-filters" class="seg"></div>
+  <div id="timeline-detail"></div>
   <div class="sheet-actions"><button class="ghost" data-close>關閉</button></div>
 </section>
 
