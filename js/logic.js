@@ -180,6 +180,65 @@ export function emptyState() {
     pauseWeeks: [],
     lastSeenStep: 0,
     joinedAt: {},
+    rewardQueue: [],
+    rewardBaselineStep: 0,
     reminderHour: 20,
   };
+}
+
+// ---------- v3: sprite state rules, tap flow, reward queue ----------
+
+// Only the walk pose may translate; play/sit/sleep/idle are stationary.
+export function canTranslate(pose) {
+  return pose === "walk";
+}
+
+// Chasing a moving target: walk while far, stop and play in range,
+// resume walking if the target moves away again (hysteresis avoids flicker).
+export function chaseDecision(distance, currentPose) {
+  if (currentPose === "play") return distance > 135 ? "walk" : "play";
+  return distance < 92 ? "play" : "walk";
+}
+
+// Tap flow: first tap shows the name bubble, second tap on the same cat
+// while the bubble is visible opens the encyclopedia.
+export function nextTapAction(selectedCode, tappedCode, now, bubbleExpiresAt) {
+  if (selectedCode === tappedCode && now < bubbleExpiresAt) return "open";
+  return "show-name";
+}
+
+// Reward queue: one entry per unlock step (Phase 2 overage packages reuse
+// the same shape with kind:"overage"). Entries are per-device; seen entries
+// stay recorded so a celebration never replays.
+export function makeReward(step, items, kind = "weekly") {
+  return { id: `${kind}-${step}`, kind, step, items, seen: false, createdAt: Date.now() };
+}
+
+export function enqueueRewards(queue, rewards) {
+  const out = [...(queue || [])];
+  const ids = new Set(out.map((r) => r.id));
+  for (const r of rewards) if (!ids.has(r.id)) out.push(r);
+  return out;
+}
+
+export function pendingRewards(queue) {
+  return (queue || []).filter((r) => !r.seen);
+}
+
+export function markRewardSeen(queue, id) {
+  return (queue || []).map((r) => (r.id === id ? { ...r, seen: true } : r));
+}
+
+// Steps newly crossed between prevStep (exclusive) and newStep (inclusive),
+// restricted to steps that actually unlock something.
+export function crossedMilestones(prevStep, newStep, milestoneSteps) {
+  if (newStep <= prevStep) return [];
+  return milestoneSteps.filter((s) => s > prevStep && s <= newStep).sort((a, b) => a - b);
+}
+
+// Camera framing: unlocked radius grows with progress so the world visibly
+// expands. Centre is the flower-shop plaza.
+export function unlockedRadius(step, maxStep = 25) {
+  const t = Math.min(1, Math.max(0, step / maxStep));
+  return Math.round(540 + 620 * Math.pow(t, 0.72));
 }
