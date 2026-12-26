@@ -16,7 +16,7 @@ button.on { background: #f2a65a; color: #fff; font-weight: 700; }
 #version { font-size: 11px; opacity: .65; margin-top: 4px; padding-right: 4px; }
 
 
-#viewport { flex: 1; position: relative; overflow: hidden; touch-action: none; background: radial-gradient(120% 90% at 50% 38%, #dcf4fd 0%, #b5e6f5 55%, #9fd8ef 100%); }
+#viewport { flex: 1; position: relative; overflow: hidden; touch-action: none; background: radial-gradient(120% 90% at 50% 38%, #d7e8e4 0%, #b9d2cc 55%, #9dbdb4 100%); }
 /* v3.0.1: no compositor promotion hint on the 2400px world — promoting it to its own
    composited layer made Samsung Chrome drop raster tiles (light-blue
    blocks) while pinch-zooming. Plain 2D transform, rasterised on demand. */
