@@ -18,20 +18,21 @@
     </div>
     <div class="hud-right">
       <div id="lamps"></div>
-      <div id="version">v2.0</div>
+      <div id="version">v3.0</div>
     </div>
   </header>
 
-  <div id="arrival" class="hidden"></div>
-
   <main id="viewport">
     <div id="world">
-      <svg id="scene" viewBox="0 0 1600 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div id="cats"></div>
+      <svg id="scene" viewBox="0 0 2400 2400" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="actors"></div>
       <div id="fx"></div>
       <div id="phase"></div>
     </div>
-    <button id="zoom-reset" title="全貌">全貌</button>
+    <div id="map-controls">
+      <button id="btn-centre" title="返去花店廣場">🏠 返中心</button>
+      <button id="btn-full" title="睇成個世界">🗺️ 全貌</button>
+    </div>
   </main>
 
   <section id="weekbar"></section>
@@ -109,6 +110,20 @@
 </section>
 
 <div id="toast" class="hidden"></div>
+
+<div id="celebration" class="hidden" role="dialog" aria-label="解鎖慶祝">
+  <div id="cel-confetti" aria-hidden="true"></div>
+  <div id="cel-cats" aria-hidden="true"></div>
+  <div id="cel-card">
+    <div id="cel-flame">🔥 今個星期 6 格完成晒！</div>
+    <div id="cel-items"></div>
+    <p id="cel-text"></p>
+    <div id="cel-actions">
+      <button id="cel-go" class="primary">去版圖睇 👀</button>
+      <button id="cel-close" class="ghost">遲啲先</button>
+    </div>
+  </div>
+</div>
 
 <script src="config.js"></script>
 <script type="module" src="js/app.js"></script>
