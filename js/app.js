@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v3.1";
+const VERSION = "v3.2";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -54,43 +54,43 @@ function mergeRemote(remote) {
 
 // ---------- world layout ----------
 const SHOPS = [
-  { id: "flower", name: "花店", img: "img/env/flower.webp", x: 1200, y: 1240, w: 600, step: 0, signTop: 28, signLeft: 46.5, intro: "貓咪世界嘅中心，小金嘅屋企" },
-  { id: "fruit", name: "水果店", img: "img/env/fruit.webp", x: 1700, y: 855, w: 480, step: 5, signTop: 22, signLeft: 46, intro: "成日幫手餵貓嘅好鄰居" },
-  { id: "tailor", name: "改衣店", img: "img/env/tailor.webp", x: 1880, y: 1310, w: 520, step: 5, signTop: 22, signLeft: 46, intro: "布匹同衣車聲入面嘅貓地頭" },
-  { id: "meat", name: "肉檔", img: "img/env/meat.webp", x: 1680, y: 1880, w: 500, step: 13, signTop: 22, signLeft: 46, intro: "凍櫃上面係全世界最涼快嘅床" },
-  { id: "piano", name: "琴行", img: "img/env/piano.webp", x: 650, y: 855, w: 480, step: 17, signTop: 22, signLeft: 46, intro: "有冷氣、有琴聲嘅避暑勝地" },
-  { id: "herbal", name: "藥材店", img: "img/env/herbal.webp", x: 1020, y: 1990, w: 500, step: 19, signTop: 22, signLeft: 46, intro: "百子櫃同藥材香入面瞓晏覺" },
-  { id: "plumbing", name: "廁板 · 水喉店", img: "img/env/plumbing.webp", x: 620, y: 1790, w: 480, step: 21, signTop: 22, signLeft: 46, intro: "喉管迷宮入面嘅小小地頭" },
+  { id: "flower", name: "花店", img: "img/env/flower.webp", x: 1200, y: 1240, w: 560, step: 0, signTop: 20, signLeft: 50, intro: "貓咪世界嘅中心，小金嘅屋企" },
+  { id: "fruit", name: "水果店", img: "img/env/fruit.webp", x: 1700, y: 855, w: 360, step: 5, signTop: 16, signLeft: 50, intro: "成日幫手餵貓嘅好鄰居" },
+  { id: "tailor", name: "改衣店", img: "img/env/tailor.webp", x: 1880, y: 1310, w: 380, step: 5, signTop: 16, signLeft: 50, intro: "布匹同衣車聲入面嘅貓地頭" },
+  { id: "meat", name: "肉檔", img: "img/env/meat.webp", x: 1680, y: 1880, w: 360, step: 13, signTop: 16, signLeft: 50, intro: "凍櫃上面係全世界最涼快嘅床" },
+  { id: "piano", name: "琴行", img: "img/env/piano.webp", x: 650, y: 855, w: 360, step: 17, signTop: 16, signLeft: 50, intro: "有冷氣、有琴聲嘅避暑勝地" },
+  { id: "herbal", name: "藥材店", img: "img/env/herbal.webp", x: 1020, y: 1990, w: 370, step: 19, signTop: 16, signLeft: 50, intro: "百子櫃同藥材香入面瞓晏覺" },
+  { id: "plumbing", name: "廁板 · 水喉店", img: "img/env/plumbing.webp", x: 620, y: 1790, w: 360, step: 21, signTop: 16, signLeft: 50, intro: "喉管迷宮入面嘅小小地頭" },
 ];
 const ENV_META = {
-  scratch: { name: "貓抓柱", img: "img/env/scratch.webp", x: 1040, y: 1550, w: 155, intro: "磨爪專用，唔好抓花店啲盆栽" },
-  house: { name: "貓屋", img: "img/env/cat-house.webp", x: 985, y: 725, w: 295, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
+  scratch: { name: "貓抓柱", img: "img/env/scratch.webp", x: 1040, y: 1550, w: 125, intro: "磨爪專用，唔好抓花店啲盆栽" },
+  house: { name: "貓屋", img: "img/env/cat-house.webp", x: 985, y: 725, w: 240, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
   pond: { name: "小池塘", img: "img/env/pond.webp", x: 1450, y: 1600, w: 420, flat: true, intro: "荷葉同蓮花，貓咪飲水望魚嘅地方" },
-  flowers: { name: "花圃", img: "img/env/flower-bed.webp", x: 890, y: 1600, w: 360, flat: true, intro: "廣場邊開滿花，蝴蝶都嚟探" },
-  forest: { name: "小樹林", img: "img/env/trees-b.webp", x: 2050, y: 900, w: 390, intro: "世界邊緣長出嚟嘅樹林" },
-  tree: { name: "貓跳台", img: "img/env/cat-tree.webp", x: 745, y: 1290, w: 255, intro: "最高嗰層係邊個嘅王座，心照啦" },
-  market: { name: "凍櫃", img: "img/env/freezer.webp", x: 1680, y: 2130, w: 370, zOff: -260, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
-  lookout: { name: "瞭望台", img: "img/env/lookout.webp", x: 420, y: 560, w: 410, intro: "企喺度可以望晒成個貓咪世界" },
+  flowers: { name: "花圃", img: "img/env/flower-bed.webp", x: 890, y: 1600, w: 330, flat: true, intro: "廣場邊開滿花，蝴蝶都嚟探" },
+  forest: { name: "小樹林", img: "img/env/trees-b.webp", x: 2050, y: 900, w: 250, intro: "世界邊緣長出嚟嘅樹林" },
+  tree: { name: "貓跳台", img: "img/env/cat-tree.webp", x: 745, y: 1290, w: 195, intro: "最高嗰層係邊個嘅王座，心照啦" },
+  market: { name: "凍櫃", img: "img/env/freezer.webp", x: 1680, y: 2130, w: 330, zOff: -260, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
+  lookout: { name: "瞭望台", img: "img/env/lookout.webp", x: 420, y: 560, w: 340, intro: "企喺度可以望晒成個貓咪世界" },
   lake: { name: "湖泊", img: "img/env/lake.webp", x: 470, y: 1370, w: 520, flat: true, intro: "世界大到有湖喇，仲有小木橋" },
 };
 const EXTRA_PROPS = [
-  { img: "img/env/bench-lamp.webp", x: 815, y: 1480, w: 245, step: 0 },
-  { img: "img/env/bench-lamp.webp", x: 1620, y: 1180, w: 225, step: 5 },
-  { img: "img/env/flower-bed.webp", x: 1300, y: 1760, w: 310, step: 7, flat: true },
-  { img: "img/env/flower-bed.webp", x: 1200, y: 1625, w: 360, step: 7, flat: true },
-  { img: "img/env/trees-c.webp", x: 380, y: 1640, w: 400, step: 9, flip: -1, tilt: 2 },
-  { img: "img/env/trees.webp", x: 2050, y: 1560, w: 400, step: 9, flip: -1, tilt: -2 },
-  { img: "img/env/trees-b.webp", x: 900, y: 2050, w: 360, step: 9, flip: 1, tilt: 3 },
-  { img: "img/env/bench-lamp.webp", x: 820, y: 615, w: 215, step: 17 },
+  { img: "img/env/bench-lamp.webp", x: 815, y: 1480, w: 205, step: 0 },
+  { img: "img/env/bench-lamp.webp", x: 1620, y: 1180, w: 195, step: 5 },
+  { img: "img/env/flower-bed.webp", x: 1300, y: 1760, w: 300, step: 7, flat: true },
+  { img: "img/env/flower-bed.webp", x: 1200, y: 1625, w: 330, step: 7, flat: true },
+  { img: "img/env/trees-c.webp", x: 380, y: 1640, w: 285, step: 9, flip: -1, tilt: 2 },
+  { img: "img/env/trees.webp", x: 2050, y: 1560, w: 285, step: 9, flip: -1, tilt: -2 },
+  { img: "img/env/trees-b.webp", x: 900, y: 2050, w: 235, step: 9, flip: 1, tilt: 3 },
+  { img: "img/env/bench-lamp.webp", x: 820, y: 615, w: 185, step: 17 },
 ];
-// Three B-style tree variants, varied flip/tilt/scale so the island
+// Three Hong Kong street-tree variants (banyan / camphor / planter), varied flip/tilt/scale so the island
 // does not look copy-pasted: [x, y, w, variant, flip, tiltDeg]
 const TREE_IMGS = ["img/env/trees.webp", "img/env/trees-b.webp", "img/env/trees-c.webp"];
 const BG_TREES = [
-  [330, 900, 320, 0, 1, -2], [760, 420, 300, 1, -1, 2], [1200, 330, 350, 2, 1, 0],
-  [1620, 430, 310, 0, -1, 3], [2060, 760, 330, 1, 1, -3], [2140, 1280, 360, 2, -1, 2],
-  [360, 1720, 300, 1, 1, 2], [760, 2140, 340, 0, 1, -2], [2020, 1900, 320, 2, 1, -1],
-  [1500, 2240, 290, 1, -1, -2],
+  [330, 900, 240, 0, 1, -2], [760, 420, 225, 1, -1, 2], [1200, 330, 262, 2, 1, 0],
+  [1620, 430, 232, 0, -1, 3], [2060, 760, 248, 1, 1, -3], [2140, 1280, 270, 2, -1, 2],
+  [360, 1720, 225, 1, 1, 2], [760, 2140, 255, 0, 1, -2], [2020, 1900, 240, 2, 1, -1],
+  [1500, 2240, 218, 1, -1, -2],
 ];
 
 function islandPath() {
@@ -112,8 +112,8 @@ function pathTo(x, y, step) {
   const mx = (PLAZA.x + x) / 2 + (y - PLAZA.y) * 0.08;
   const my = (PLAZA.y + y) / 2 - (x - PLAZA.x) * 0.08;
   return `<g class="map-path" data-step="${step}">
-    <path d="M${PLAZA.x} ${PLAZA.y} Q${mx} ${my} ${x} ${y}" fill="none" stroke="#fbe8bd" stroke-width="58" stroke-linecap="round"/>
-    <path d="M${PLAZA.x} ${PLAZA.y} Q${mx} ${my} ${x} ${y}" fill="none" stroke="#ecd29e" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 40"/>
+    <path d="M${PLAZA.x} ${PLAZA.y} Q${mx} ${my} ${x} ${y}" fill="none" stroke="#d9cbae" stroke-width="58" stroke-linecap="round"/>
+    <path d="M${PLAZA.x} ${PLAZA.y} Q${mx} ${my} ${x} ${y}" fill="none" stroke="#b3a284" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 40"/>
   </g>`;
 }
 function buildScene() {
@@ -124,11 +124,11 @@ function buildScene() {
     const x = CENTRE.x + Math.cos(a) * r, y = CENTRE.y + Math.sin(a) * r;
     return `M${x.toFixed(1)} ${y.toFixed(1)} q4 -20 10 -27 M${(x + 10).toFixed(1)} ${y.toFixed(1)} q0 -22 -6 -31`;
   }).join(" ");
-  const tufts = `<path d="${tuftD}" stroke="#6fbf4a" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>`;
+  const tufts = `<path d="${tuftD}" stroke="#6f9a52" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>`;
   const patches = Array.from({ length: 46 }, () => {
     const a = rnd() * Math.PI * 2, r = 150 + rnd() * 900;
     const x = CENTRE.x + Math.cos(a) * r, y = CENTRE.y + Math.sin(a) * r;
-    return `<ellipse cx="${x}" cy="${y}" rx="${70 + rnd() * 130}" ry="${26 + rnd() * 42}" fill="${rnd() > .5 ? "#b9ec8f" : "#d2f5ae"}" opacity=".55"/>`;
+    return `<ellipse cx="${x}" cy="${y}" rx="${70 + rnd() * 130}" ry="${26 + rnd() * 42}" fill="${rnd() > .5 ? "#a9c98b" : "#bfd8a4"}" opacity=".55"/>`;
   }).join("");
   const envSteps = Object.fromEntries(WORLD.env.map((e) => [e.kind, e.step]));
   const paths = [
@@ -137,15 +137,15 @@ function buildScene() {
   ].join("");
   $("#scene").innerHTML = `
     <defs><radialGradient id="ground" cx="50%" cy="46%" r="62%">
-      <stop offset="0" stop-color="#c9f1a1"/><stop offset=".72" stop-color="#a5e07e"/>
-      <stop offset="1" stop-color="#86cc62"/></radialGradient></defs>
-    <path d="${islandPath()}" fill="#f7e3b0" transform="translate(0 26)"/>
+      <stop offset="0" stop-color="#b7d194"/><stop offset=".72" stop-color="#97ba74"/>
+      <stop offset="1" stop-color="#7ea45f"/></radialGradient></defs>
+    <path d="${islandPath()}" fill="#cbbc9e" transform="translate(0 26)"/>
     <path d="${islandPath()}" fill="url(#ground)"/>
     ${patches}
     ${paths}
-    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="445" ry="198" fill="#fdeec9"/>
-    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="445" ry="198" fill="none" stroke="#f0d49a" stroke-width="10"/>
-    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="150" ry="64" fill="#fbe3ae"/>
+    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="445" ry="198" fill="#e4d8be"/>
+    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="445" ry="198" fill="none" stroke="#c3b28f" stroke-width="10"/>
+    <ellipse cx="${PLAZA.x}" cy="${PLAZA.y}" rx="150" ry="64" fill="#dccdaa"/>
     ${tufts}
     <g id="deco"></g>`;
 
@@ -247,7 +247,7 @@ function render() {
   $("#deco").innerHTML = Array.from({ length: deco }, (_, i) => {
     const a = i * 2.39996, r = 300 + (i % 9) * 62;
     const x = PLAZA.x + Math.cos(a) * r, y = PLAZA.y + Math.sin(a) * r * 0.72;
-    return `<g><circle cx="${x}" cy="${y}" r="11" fill="${["#f6a8c1", "#f9d976", "#ffffff"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4.5" fill="#f2a65a"/></g>`;
+    return `<g><circle cx="${x}" cy="${y}" r="11" fill="${["#c96f4a", "#e8dcc0", "#d9a441"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4.5" fill="#8a5a3b"/></g>`;
   }).join("");
   syncAgents(WORLD.cats.filter((c) => st >= c.step && rareVisible(c)));
   renderProgress(ws, st, next);
