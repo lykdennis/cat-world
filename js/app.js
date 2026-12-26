@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v1.0";
+const VERSION = "v2.0";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -79,6 +79,7 @@ function buildScene() {
     <path d="M0 620 Q450 540 800 620 T1600 600 L1600 700 Q1100 760 700 700 T0 730 Z" fill="#e9dcbc" opacity=".8"/>
     ${grass}
     <ellipse cx="330" cy="640" rx="210" ry="62" fill="#f3e5c3"/>
+    ${[[210,300],[760,330],[1260,300],[520,880],[980,900],[1480,520],[90,900]].map(([x,y])=>`<rect x="${x-8}" y="${y}" width="16" height="66" fill="#8a5a3b"/><circle cx="${x}" cy="${y-36}" r="54" fill="#86b96e"/><circle cx="${x-38}" cy="${y-6}" r="36" fill="#9cc983"/><circle cx="${x+38}" cy="${y-6}" r="36" fill="#76a95e"/>`).join("")}
     ${SHOPS.map(shopSvg).join("")}
     ${WORLD.env.map((e) => envSvg(e.kind)).join("")}
     <g id="deco"></g>`;
@@ -98,16 +99,8 @@ function render() {
   $("#version").textContent = VERSION + (syncConfigured ? "" : " · 本機模式");
   $("#flame-n").textContent = L.flameWeeks(state, today());
   const next = L.nextMilestone(st, milestoneSteps);
-  $("#next-chip").textContent = next === null ? "世界已經完整喇 🎉"
-    : next - st === 1 ? "霧入面好似有嘢…完成今個星期就知 👀"
-    : `再完成 ${next - st} 個星期，霧入面有新驚喜`;
   $("#lamps").innerHTML = L.PEOPLE.map((p) =>
     `<span class="lamp ${ws.per[p].done ? "lit" : ""}">${ws.per[p].done ? "🏮" : "🕯️"} ${L.PERSON_LABEL[p]}</span>`).join("");
-
-  // reminder banner for me
-  const rem = state.me ? L.reminderText(state, state.me, today()) : "揀返你係邊個先啦（設定入面），小金先知催邊個 🐱";
-  $("#reminder").textContent = rem || "";
-  $("#reminder").classList.toggle("hidden", !rem);
 
   // arrival detection
   if (st > state.lastSeenStep) {
@@ -123,10 +116,10 @@ function render() {
 
   // shops + env reveal
   document.querySelectorAll(".shop").forEach((g) => {
-    g.style.opacity = st >= +g.dataset.step ? 1 : 0.12;
+    g.style.display = st >= +g.dataset.step ? "" : "none";
   });
   document.querySelectorAll("[data-env]").forEach((g) => {
-    g.style.opacity = st >= +g.dataset.env ? 1 : 0;
+    g.style.display = st >= +g.dataset.env ? "" : "none";
   });
   // decorations from extras: little flowers accumulate
   const deco = Math.min(L.decorations(state, today()), 48);
@@ -135,32 +128,8 @@ function render() {
     return `<g><circle cx="${x}" cy="${y}" r="10" fill="${["#f6a8c1", "#f9d976", "#ffffff"][i % 3]}"/><circle cx="${x}" cy="${y}" r="4" fill="#f2a65a"/></g>`;
   }).join("");
 
-  // cats
-  const catsEl = $("#cats"); catsEl.innerHTML = "";
-  for (const cat of WORLD.cats) {
-    const unlocked = st >= cat.step;
-    const teaser = !unlocked && next !== null && cat.step === next && next - st === 1;
-    if (!unlocked && !teaser) continue;
-    if (unlocked && !rareVisible(cat)) continue;
-    const el = document.createElement("div");
-    el.className = "cat" + (teaser ? " silhouette" : "");
-    el.style.left = cat.x + "px"; el.style.top = cat.y + "px";
-    el.style.width = cat.size + "px";
-    el.style.animationDelay = (cat.x % 7) * 0.4 + "s";
-    el.innerHTML = `<img src="img/cats/${cat.code}.png" alt="">${teaser ? "" : `<span class="tag">${cat.name}</span>`}`;
-    if (!teaser) el.addEventListener("click", () => openCat(cat));
-    catsEl.appendChild(el);
-  }
-  // fog over unrevealed zones
-  const fogEl = $("#fog"); fogEl.innerHTML = "";
-  for (const s of SHOPS) {
-    if (st >= s.step) continue;
-    const f = document.createElement("div");
-    f.className = "fogpatch";
-    f.style.left = (s.x - 90) + "px"; f.style.top = (s.y - 70) + "px";
-    f.style.width = (s.w + 180) + "px"; f.style.height = "430px";
-    fogEl.appendChild(f);
-  }
+  syncAgents(WORLD.cats.filter((c) => st >= c.step && rareVisible(c)));
+  renderProgress(ws, st, next);
   renderWeekbar(ws);
   renderPhase();
 }
@@ -168,10 +137,51 @@ function renderWeekbar(ws) {
   $("#weekbar").innerHTML = L.PEOPLE.map((p) => {
     const w = ws.per[p];
     const slot = (done, label, cls = "") => `<div class="slot ${cls} ${done ? "done" : ""}">${done ? "✅" : "○"} ${label}</div>`;
-    return `<div class="person-week"><div class="who">${L.PERSON_LABEL[p]}${state.me === p ? "（我）" : ""}${ws.paused ? " · 暫停中" : ""}</div>
+    return `<div class="person-week"><button class="who" data-history="${p}" title="睇運動紀錄">${L.PERSON_LABEL[p]}${state.me === p ? "（我）" : ""}${ws.paused ? " · 暫停中" : ""} 📋</button>
       <div class="slots">${slot(w.free >= 1, "自由 10分")}${slot(w.free >= 2, "自由 10分")}${slot(w.run >= 1, "跑步 30分", "run")}</div></div>`;
   }).join("");
 }
+function renderProgress(ws, st, next) {
+  const done = ws.slotsDone, total = 6;
+  const nextCat = next === null ? null : WORLD.cats.find((c) => c.step === next);
+  const endIcon = next === null ? "🎉"
+    : nextCat ? `<img src="img/sprites/${nextCat.code}-idle.png" alt="">` : "🌿";
+  const label = ws.paused ? "今個星期暫停中 🌿"
+    : next === null ? `今週 ${done}/${total} · 世界完整喇`
+    : `今週 ${done}/${total} · 完成解鎖新驚喜`;
+  const dt = L.decorationTrack(state, today());
+  $("#progress").innerHTML = `
+    <div class="prog-row"><span class="prog-label">${label}</span>
+      <div class="prog-track"><div class="prog-fill" style="width:${done / total * 100}%"></div></div>
+      <span class="prog-end">${endIcon}</span></div>
+    <div class="prog-row"><span class="prog-label">超額裝飾 🌸 Lv.${dt.level} · 再 ${dt.need} 次超額升級</span>
+      <div class="prog-track"><div class="prog-fill deco" style="width:${dt.into / 3 * 100}%"></div></div>
+      <span class="prog-end">🌸</span></div>`;
+}
+const TYPE_LABEL = { run: "🏃 跑步", stretch: "🧘 拉筋", baduanjin: "☯️ 八段錦", yoga: "🌿 Yoga", walk: "🚶 行路", other: "💪 其他" };
+const KIND_LABEL = { run: ["跑步格", "run"], free: ["自由格", "free"], extra: ["超額 🌸", "extra"], sub: ["未計格", ""] };
+function openHistory(person) {
+  const h = L.historyFor(state, person, today());
+  const rows = h.entries.map((e) => {
+    const [kl, kc] = KIND_LABEL[e.kind];
+    return `<div class="hist-row"><div class="hd">${e.date.slice(5)}</div>
+      <div class="ht">${TYPE_LABEL[e.type] || e.type} · ${e.minutes} 分鐘</div>
+      <span class="hist-kind ${kc}">${kl}</span></div>`;
+  }).join("");
+  $("#history-detail").innerHTML = `
+    <h2>${L.PERSON_LABEL[person]}嘅運動紀錄 📋</h2>
+    <div class="hist-head">
+      <div class="hist-stat"><b>${h.sessions}</b><span>總次數</span></div>
+      <div class="hist-stat"><b>${h.totalMinutes}</b><span>總分鐘</span></div>
+      <div class="hist-stat"><b>${h.completedWeeks.length}</b><span>完成週數 🔥</span></div>
+    </div>
+    ${rows || `<div class="hist-empty">仲未有紀錄 🐱<br>做完運動㩒「我做咗」打卡啦</div>`}`;
+  openSheet("#sheet-history");
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-history]");
+  if (b) openHistory(b.dataset.history);
+});
 function renderPhase() {
   const h = new Date().getHours();
   const phase = $("#phase");
@@ -180,6 +190,235 @@ function renderPhase() {
   else if (h < 9) phase.style.background = "linear-gradient(rgba(255,230,170,.16), rgba(255,255,255,0))";
   else phase.style.background = "transparent";
 }
+
+// ---------- living cats engine ----------
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const TRAITS = {
+  c07: { sleep: .18, play: .25, radius: 200, speed: 46 },              // 小金 curious
+  c03: { sleep: .15, play: .3, radius: 310, speed: 58 },               // 麒麟仔 patrol/mouser
+  c11: { sleep: .62, play: .04, radius: 110, speed: 26 },              // 細金 sleepy
+  c05: { sleep: .2, play: .05, radius: 330, speed: 44 },               // 大金 king patrol
+  c09: { sleep: .3, play: .12, radius: 150, speed: 34 },               // Baby quiet
+  c02: { sleep: .12, play: .5, radius: 300, speed: 78 },               // 波間 kid
+  c12: { sleep: .1, play: .55, radius: 340, speed: 88 },               // niuniu kid
+  c04: { sleep: .12, play: .35, radius: 460, speed: 66 },              // miumiu explorer
+  c10: { sleep: .58, play: .03, radius: 90, speed: 24 },               // 波子 lazy
+  c06: { sleep: .25, play: .05, radius: 130, speed: 38 },              // 大王 timid
+  c13: { sleep: .3, play: .18, radius: 200, speed: 48 },               // 丁丁 foodie
+  c08: { sleep: .28, play: .3, radius: 210, speed: 52 },               // 雪爪 rolling
+  c01: { sleep: .3, play: .12, radius: 150, speed: 40 },               // 蕃薯 shy
+};
+const PAIRS = [
+  ["c07", "c03", "follow"], ["c02", "c12", "chase"], ["c12", "c03", "chase"],
+  ["c09", "c02", "cuddle"], ["c06", "c10", "stick"], ["c09", "c04", "cuddle"],
+  ["c12", "c07", "chase"], ["c11", "c05", "cuddle"],
+];
+let agents = new Map();
+let agentSig = "";
+let nextPairAt = performance.now() + 6000;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function setPose(a, pose) {
+  if (a.pose === pose) return;
+  a.pose = pose;
+  a.img.src = `img/sprites/${a.cat.code}-${pose}.png`;
+  a.zzz.style.display = pose === "sleep" ? "" : "none";
+}
+function place(a) {
+  a.el.style.left = a.x + "px";
+  a.el.style.top = a.y + "px";
+  a.el.style.zIndex = Math.round(a.y);
+}
+function syncAgents(cats) {
+  const sig = cats.map((c) => c.code).join(",");
+  if (sig === agentSig) return;
+  agentSig = sig;
+  const old = agents; agents = new Map();
+  const box = $("#cats"); box.innerHTML = "";
+  for (const cat of cats) {
+    const el = document.createElement("div");
+    el.className = "cat";
+    el.style.width = cat.size * 0.92 + "px";
+    el.innerHTML = `<div class="shadow"></div><img alt=""><span class="zzz" style="display:none">💤</span><span class="tag">${cat.name}</span>`;
+    box.appendChild(el);
+    const prev = old.get(cat.code);
+    const a = prev || {
+      cat, x: cat.x + rnd(-40, 40), y: cat.y + rnd(-16, 16),
+      tx: cat.x, ty: cat.y, state: "idle", until: 0, pose: "", flip: 1, pair: null, phase: rnd(0, 9),
+    };
+    a.cat = cat; a.el = el; a.img = el.querySelector("img"); a.zzz = el.querySelector(".zzz");
+    a.pose = ""; setPose(a, reducedMotion ? "sit" : "idle");
+    el.addEventListener("click", () => tapCat(a));
+    agents.set(cat.code, a); place(a);
+  }
+  ensureButterfly();
+}
+function ensureButterfly() {
+  if ($("#butterfly")) return;
+  const b = document.createElement("div");
+  b.id = "butterfly"; b.textContent = "🦋";
+  $("#fx").appendChild(b);
+}
+const butterfly = { x: 800, y: 430, tx: 900, ty: 400, until: 0 };
+function hearts(x, y, n = 3) {
+  const fx = $("#fx");
+  for (let i = 0; i < n; i++) {
+    const h = document.createElement("div");
+    h.className = "heart-pop"; h.textContent = ["💗", "💛", "✨"][i % 3];
+    h.style.left = (x + rnd(-42, 42)) + "px";
+    h.style.top = (y - rnd(70, 120)) + "px";
+    h.style.animationDelay = (i * 0.14) + "s";
+    fx.appendChild(h);
+    setTimeout(() => h.remove(), 1700);
+  }
+}
+let lastDragEnd = 0;
+function tapCat(a) {
+  if (Date.now() - lastDragEnd < 220) return;
+  a.state = "react"; a.until = performance.now() + 1250; a.pair = null;
+  setPose(a, "play");
+  a.el.classList.remove("react"); void a.el.offsetWidth; a.el.classList.add("react");
+  hearts(a.x, a.y, a.cat.code === "c02" ? 5 : 3);
+  setTimeout(() => { if (a.state === "react") { a.state = "idle"; a.until = 0; } }, 1250);
+  setTimeout(() => openCat(a.cat), 720);
+}
+function homeTarget(a) {
+  const t = TRAITS[a.cat.code] || { radius: 200 };
+  return {
+    x: clamp(a.cat.x + rnd(-t.radius, t.radius), 70, 1530),
+    y: clamp(a.cat.y + rnd(-t.radius * 0.42, t.radius * 0.42), 300, 965),
+  };
+}
+function choose(a, now) {
+  const t = TRAITS[a.cat.code] || { sleep: .2, play: .2, radius: 200, speed: 48 };
+  const night = new Date().getHours() >= 22 || new Date().getHours() < 6;
+  const r = Math.random();
+  a.pair = null;
+  if (r < t.sleep + (night ? 0.3 : 0)) {
+    a.state = "sleep"; setPose(a, "sleep"); a.until = now + rnd(9000, 22000);
+  } else if (r < t.sleep + t.play && Math.random() < 0.55) {
+    a.state = "chase-bug"; a.until = now + rnd(4500, 8000);
+  } else if (r < 0.78) {
+    const tgt = homeTarget(a); a.tx = tgt.x; a.ty = tgt.y;
+    a.state = "walk"; a.until = now + 14000;
+  } else {
+    a.state = Math.random() < 0.6 ? "sit" : "idle";
+    setPose(a, a.state); a.until = now + rnd(3500, 8000);
+  }
+}
+function moveToward(a, tx, ty, speed, dt) {
+  const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy);
+  if (d < 6) return true;
+  const step = Math.min(d, speed * dt);
+  a.x += dx / d * step; a.y += dy / d * step;
+  if (Math.abs(dx) > 4) a.flip = dx < 0 ? -1 : 1;
+  return d - step < 8;
+}
+function startPair(now) {
+  const options = PAIRS.filter(([x, y]) => agents.has(x) && agents.has(y)
+    && !agents.get(x).pair && !agents.get(y).pair
+    && agents.get(x).state !== "sleep" && agents.get(y).state !== "sleep"
+    && agents.get(x).state !== "react" && agents.get(y).state !== "react");
+  if (!options.length) return;
+  const [xc, yc, mode] = options[Math.floor(Math.random() * options.length)];
+  const a = agents.get(xc), b = agents.get(yc);
+  const pair = { a, b, mode, until: now + rnd(9000, 15000), phase: "meet" };
+  a.pair = pair; b.pair = pair; a.state = "pair"; b.state = "pair";
+  if (mode === "chase") { pair.phase = "chase"; }
+}
+function tickPair(a, now, dt) {
+  const p = a.pair; if (!p) return;
+  const other = p.a === a ? p.b : p.a;
+  const t = TRAITS[a.cat.code] || { speed: 50 };
+  if (now > p.until) { a.pair = null; a.until = 0; return; }
+  if (p.mode === "chase") {
+    if (a === p.a) { // chaser
+      setPose(a, Math.hypot(other.x - a.x, other.y - a.y) < 95 ? "play" : "walk");
+      moveToward(a, other.x, other.y, t.speed * 1.65, dt);
+    } else { // fleer darts to new spots
+      if (!a.flee || Math.hypot(a.flee.x - a.x, a.flee.y - a.y) < 30)
+        a.flee = homeTarget(a);
+      setPose(a, "walk");
+      moveToward(a, a.flee.x, a.flee.y, t.speed * 1.5, dt);
+    }
+    return;
+  }
+  // follow / cuddle / stick: gather, then sit together
+  const anchor = p.mode === "stick" ? p.b : p.a;
+  if (a === anchor && p.mode !== "follow") {
+    if (p.phase === "meet") { setPose(a, "sit"); }
+    return;
+  }
+  const tx = other.x + (a.x < other.x ? -58 : 58), ty = other.y + 4;
+  const arrived = moveToward(a, tx, ty, t.speed * 1.25, dt);
+  if (arrived || Math.hypot(tx - a.x, ty - a.y) < 26) {
+    setPose(a, Math.random() < 0.002 ? "play" : "sit");
+    a.flip = other.x < a.x ? -1 : 1;
+    if (Math.random() < dt * 0.14) hearts((a.x + other.x) / 2, Math.min(a.y, other.y), 1);
+    if (p.mode === "follow" && a === p.b && Math.random() < dt * 0.05) {
+      const tgt = homeTarget(a); a.tx = tgt.x; a.ty = tgt.y; p.phase = "lead";
+    }
+  } else setPose(a, "walk");
+  if (p.mode === "follow" && a === p.b && p.phase === "lead") {
+    setPose(a, "walk");
+    if (moveToward(a, a.tx, a.ty, t.speed, dt)) p.phase = "meet";
+  }
+}
+let lastTick = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.05, (now - lastTick) / 1000); lastTick = now;
+  if (document.hidden || reducedMotion || !agents.size) return;
+  // butterfly wander
+  if (now > butterfly.until) {
+    butterfly.tx = rnd(140, 1460); butterfly.ty = rnd(320, 760);
+    butterfly.until = now + rnd(2600, 5200);
+  }
+  const bd = Math.hypot(butterfly.tx - butterfly.x, butterfly.ty - butterfly.y) || 1;
+  butterfly.x += (butterfly.tx - butterfly.x) / bd * 62 * dt;
+  butterfly.y += (butterfly.ty - butterfly.y) / bd * 62 * dt + Math.sin(now / 240) * 26 * dt;
+  const bel = $("#butterfly");
+  if (bel) { bel.style.left = butterfly.x + "px"; bel.style.top = butterfly.y + "px"; }
+
+  if (now > nextPairAt) { startPair(now); nextPairAt = now + rnd(7000, 14000); }
+  const king = agents.get("c05");
+  for (const a of agents.values()) {
+    const t = TRAITS[a.cat.code] || { speed: 48 };
+    if (a.state === "react") { /* hold pose */ }
+    else if (a.pair) tickPair(a, now, dt);
+    else if (king && a !== king && a.state !== "sleep"
+      && Math.hypot(king.x - a.x, king.y - a.y) < 215 && king.state === "walk") {
+      // yield to the king
+      const away = Math.atan2(a.y - king.y, a.x - king.x);
+      setPose(a, "walk");
+      moveToward(a, clamp(a.x + Math.cos(away) * 180, 70, 1530),
+        clamp(a.y + Math.sin(away) * 90, 300, 965), t.speed * 1.35, dt);
+    }
+    else if (now > a.until) choose(a, now);
+    else if (a.state === "walk") {
+      setPose(a, "walk");
+      if (moveToward(a, a.tx, a.ty, t.speed, dt)) a.until = 0;
+    } else if (a.state === "chase-bug") {
+      setPose(a, Math.hypot(butterfly.x - a.x, butterfly.y - a.y) < 85 ? "play" : "walk");
+      moveToward(a, butterfly.x, butterfly.y + 46, t.speed * 1.55, dt);
+    }
+    // walk bob / breathing
+    const walking = a.pose === "walk";
+    const bob = walking ? Math.abs(Math.sin(now / 128 + a.phase)) * -7 : Math.sin(now / 900 + a.phase) * 1.6;
+    const tilt = walking ? Math.sin(now / 128 + a.phase) * 2.4 : 0;
+    if (a.state !== "react") {
+      // walk sprites face left (except c03); front poses never mirror (markings!)
+      const facing = a.cat.code === "c03" ? 1 : -1;
+      const sx = a.pose === "walk" || a.pose === "play" ? a.flip * facing : 1;
+      a.img.style.transform = `translateY(${bob}px) rotate(${tilt}deg) scaleX(${sx})`;
+      a.el.style.setProperty("--flip", sx);
+    }
+    place(a);
+  }
+}
+requestAnimationFrame(tick);
+
 
 // ---------- pan / zoom ----------
 const view = { x: 0, y: 0, k: 1 };
@@ -218,7 +457,7 @@ function initPanZoom() {
       lastDist = dist;
     }
   });
-  const end = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastDist = 0; };
+  const end = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastDist = 0; if (moved) lastDragEnd = Date.now(); };
   vp.addEventListener("pointerup", end);
   vp.addEventListener("pointercancel", end);
   vp.addEventListener("wheel", (e) => {
@@ -332,7 +571,7 @@ $("#btn-book").addEventListener("click", () => {
     cell.className = "book-cell" + (un ? "" : " locked");
     cell.innerHTML = `<img src="img/cats/${cat.code}.png" alt="">
       <div class="bn">${un ? cat.name : "？？？"}</div>
-      <div class="bs">${un ? cat.shop : "霧入面…"}</div>`;
+      <div class="bs">${un ? cat.shop : "未入住…"}</div>`;
     if (un) cell.addEventListener("click", () => openCat(cat));
     grid.appendChild(cell);
   }
