@@ -16,7 +16,13 @@ button.on { background: #f2a65a; color: #fff; font-weight: 700; }
 #version { font-size: 11px; opacity: .65; margin-top: 4px; padding-right: 4px; }
 
 
-#viewport { flex: 1; position: relative; overflow: hidden; touch-action: none; background: radial-gradient(120% 90% at 50% 38%, #d7e8e4 0%, #b9d2cc 55%, #9dbdb4 100%); }
+/* Viewport background harmonised with the world's grass edge (and tinted
+   by the same day/night #phase overlay) so zooming fully out shows
+   surrounding greenery, never light-blue margins around a rectangle. */
+#viewport { flex: 1; position: relative; overflow: hidden; touch-action: none; background:
+  radial-gradient(90% 70% at 30% 25%, rgba(168,196,135,.55), rgba(168,196,135,0) 60%),
+  radial-gradient(90% 70% at 75% 80%, rgba(127,167,95,.5), rgba(127,167,95,0) 60%),
+  #86ad66; }
 /* v3.0.1: no compositor promotion hint on the 2400px world — promoting it to its own
    composited layer made Samsung Chrome drop raster tiles (light-blue
    blocks) while pinch-zooming. Plain 2D transform, rasterised on demand. */
