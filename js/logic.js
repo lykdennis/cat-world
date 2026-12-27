@@ -171,13 +171,28 @@ export function reminderText(state, person, todayStr) {
   return `提提你，今個星期${tail}，10 分鐘就搞掂一格，唔好懶啦。🐾`;
 }
 
+// One-time reset epoch (2026-12-27): pre-launch test records are wiped
+// once when a phone first opens v5.4. Higher epoch wins sync merge
+// outright, so test data from a not-yet-updated phone cannot resurrect.
+export const RESET_EPOCH = 1;
+export function applyResetEpoch(raw) {
+  const r = raw || {};
+  if ((r.resetEpoch || 0) >= RESET_EPOCH) return r;
+  return { ...emptyState(), me: r.me || null,
+    reminderHour: typeof r.reminderHour === "number" ? r.reminderHour : 20,
+    overageGranted: [] };
+}
+
 export function emptyState() {
   return {
+    resetEpoch: RESET_EPOCH,
     me: null,
     checkins: [],
+    deletedCheckins: [], // tombstones {id, deletedAt} so deletes sync
     hearts: [],
     freezesUsed: [],
     pauseWeeks: [],
+    pauseWeekChanges: {}, // week -> {paused, updatedAt}; pauseWeeks is derived
     lastSeenStep: 0,
     joinedAt: {},
     rewardQueue: [],
@@ -290,6 +305,7 @@ export function normaliseCheckin(c) {
   return {
     ...c,
     ts,
+    updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : ts,
     date: c.date || dateKey(d),
     time: c.time || `${p(d.getHours())}:${p(d.getMinutes())}`,
     customType: c.customType || "",
@@ -299,6 +315,97 @@ export function normaliseCheckin(c) {
 }
 export function migrateRecords(checkins) {
   return (checkins || []).map(normaliseCheckin);
+}
+
+// ---------- shared-state sync merge ----------
+// Per-device fields never leave the phone; everything else is household
+// state both phones converge on. Merge must be commutative and idempotent
+// so the two phones (and realtime echoes of a phone's own push) settle on
+// the same state instead of resurrecting edits/deletes from a stale copy.
+const PER_DEVICE = ["me", "lastSeenStep", "rewardQueue", "rewardBaselineStep", "reminderHour"];
+export function sharedState(state) {
+  const out = { ...state };
+  for (const k of PER_DEVICE) delete out[k];
+  return out;
+}
+
+export function mergeSharedState(local, remote) {
+  let L = local || {}, R = remote || {};
+  const epoch = Math.max(L.resetEpoch || 0, R.resetEpoch || 0);
+  if ((L.resetEpoch || 0) < epoch) L = { resetEpoch: epoch };
+  if ((R.resetEpoch || 0) < epoch) R = { resetEpoch: epoch };
+  const out = { ...L, resetEpoch: epoch };
+
+  // Check-ins: same id -> newer updatedAt wins (edits propagate).
+  const byId = new Map();
+  for (const c of [...(R.checkins || []), ...(L.checkins || [])].map(normaliseCheckin)) {
+    const prev = byId.get(c.id);
+    if (!prev || (c.updatedAt || 0) > (prev.updatedAt || 0) ||
+        ((c.updatedAt || 0) === (prev.updatedAt || 0) && canonical(c) > canonical(prev)))
+      byId.set(c.id, c);
+  }
+  // Tombstones: union, latest delete per id; a delete newer than the
+  // record's last edit removes it on both phones (no resurrection).
+  const tomb = new Map();
+  for (const t of [...(R.deletedCheckins || []), ...(L.deletedCheckins || [])]) {
+    if (!t || !t.id) continue;
+    if (!tomb.has(t.id) || t.deletedAt > tomb.get(t.id).deletedAt) tomb.set(t.id, t);
+  }
+  out.deletedCheckins = [...tomb.values()].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  out.checkins = [...byId.values()]
+    .filter((c) => !(tomb.has(c.id) && tomb.get(c.id).deletedAt >= (c.updatedAt || 0)))
+    .sort((a, b) => (a.ts - b.ts) || String(a.id).localeCompare(String(b.id)));
+
+  const unionBy = (a, b, key) => {
+    const m = new Map();
+    for (const x of [...(b || []), ...(a || [])]) if (x && !m.has(key(x))) m.set(key(x), x);
+    return [...m.values()];
+  };
+  out.hearts = unionBy(L.hearts, R.hearts, (h) => h.id)
+    .sort((a, b) => ((a.ts || 0) - (b.ts || 0)) || String(a.id).localeCompare(String(b.id)));
+  out.freezesUsed = unionBy(L.freezesUsed, R.freezesUsed, (f) => `${f.week}|${f.person}|${f.slot}`)
+    .sort((a, b) => `${a.week}|${a.person}|${a.slot}`.localeCompare(`${b.week}|${b.person}|${b.slot}`));
+
+  // Pause toggles: latest change per week wins, so un-pausing propagates.
+  // Legacy pauseWeeks (pre-sync) count as changes at time 0.
+  const changes = {};
+  const seed = (src) => {
+    for (const w of src.pauseWeeks || [])
+      if (!changes[w]) changes[w] = { paused: true, updatedAt: 0 };
+    for (const [w, ch] of Object.entries(src.pauseWeekChanges || {}))
+      if (!changes[w] || (ch.updatedAt || 0) >= (changes[w].updatedAt || 0)) changes[w] = ch;
+  };
+  seed(R); seed(L);
+  out.pauseWeekChanges = changes;
+  out.pauseWeeks = Object.keys(changes).filter((w) => changes[w].paused).sort();
+
+  out.joinedAt = { ...(R.joinedAt || {}) };
+  for (const [k, v] of Object.entries(L.joinedAt || {}))
+    if (!out.joinedAt[k] || v < out.joinedAt[k]) out.joinedAt[k] = v;
+
+  // Overage grants only grow; merge by package number. Concurrent grants
+  // of the same package resolve deterministically so both phones agree.
+  if (Array.isArray(L.overageGranted) || Array.isArray(R.overageGranted)) {
+    const pkgs = new Map();
+    for (const g of [...(R.overageGranted || []), ...(L.overageGranted || [])]) {
+      const prev = pkgs.get(g.pkg);
+      const wins = !prev || String(g.date) < String(prev.date) ||
+        (String(g.date) === String(prev.date) && String(g.facilityId) < String(prev.facilityId));
+      if (wins) pkgs.set(g.pkg, g);
+    }
+    out.overageGranted = [...pkgs.values()].sort((a, b) => a.pkg - b.pkg);
+  } else {
+    out.overageGranted = null;
+  }
+  return out;
+}
+
+// Canonical JSON (sorted keys) for "did the merge change anything" checks.
+export function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+  return JSON.stringify(value) ?? "null";
 }
 
 // History grouped by week (newest week first) with per-type totals.
