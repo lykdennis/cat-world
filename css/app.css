@@ -26,8 +26,11 @@ button.on { background: #f2a65a; color: #fff; font-weight: 700; }
 /* v3.0.1: no compositor promotion hint on the 2400px world — promoting it to its own
    composited layer made Samsung Chrome drop raster tiles (light-blue
    blocks) while pinch-zooming. Plain 2D transform, rasterised on demand. */
-#world { position: absolute; left: 0; top: 0; width: 2400px; height: 2400px; transform-origin: 0 0; contain: layout style; }
-#scene { position: absolute; left: 0; top: 0; width: 2400px; height: 2400px; contain: strict; }
+#world { position: absolute; left: 0; top: 0; width: 1536px; height: 1920px; transform-origin: 0 0; contain: layout style; }
+#scene { position: absolute; left: 0; top: 0; width: 1536px; height: 1920px; contain: strict; }
+#base-plate { display: block; width: 1536px; height: 1920px; }
+.base-sign { position: absolute; transform: translate(-50%,-50%); font-weight: 800; color: #5b4636; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 0 rgba(255,250,240,.8); }
+body.night .prop[data-prop-id="reward-lanterns"] img { filter: drop-shadow(0 0 18px rgba(255,180,90,.95)); }
 /* Zero-size anchor layers: children use world coordinates and overflow
    visibly, so these never become extra 2400x2400 raster layers. */
 #actors, #fx { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; }
