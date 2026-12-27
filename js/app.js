@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v5.2";
+const VERSION = "v5.3";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -68,31 +68,18 @@ function mergeRemote(remote) {
 // (img/map/base.webp, flower shop included) + alpha silhouette layers
 // sliced from the same master at their planned homes. Coordinates are
 // master pixels; prop x/y = layer centre-x / bottom-y, w = layer width.
-// Sign-board rectangles measured on each painted blank board (layer-image
-// pixels: x, y, w, h + layer iw/ih). Sign text is rendered as a flex box
-// exactly over this rect, centred on both axes, font sized from the rect —
-// never guessed % offsets or fixed px (that drifted/tiny-text bug recurred
-// every version). Flower shop board is in base-plate world pixels.
-const FLOWER_SIGN = { x: 575, y: 612, w: 385, h: 56, name: "花店" };
+// Shop names are BAKED into the layer images (tools/bake_signs.py, Dennis
+// approved 2026-12-27): no HTML sign overlay — overlay text needed guessed
+// coordinates and drifted/tiny every version. Rects live only in the bake
+// script/spec. Master generation leaves boards blank (AI Chinese garbles).
 const SHOPS = [
-  { id: "tailor", name: "改衣店", img: "img/map/tailor.webp", x: 235, y: 1005, w: 450, step: 5, sign: { x: 32, y: 112, w: 386, h: 60, iw: 470, ih: 480, color: "#fff6e0" }, intro: "布匹同衣車聲入面嘅貓地頭" },
-  { id: "fruit", name: "水果店", img: "img/map/fruit.webp", x: 1300, y: 1005, w: 440, step: 5, sign: { x: 58, y: 108, w: 374, h: 60, iw: 491, ih: 490 }, intro: "成日幫手餵貓嘅好鄰居" },
-  { id: "meat", name: "肉檔", img: "img/map/meat.webp", x: 800, y: 445, w: 430, step: 13, sign: { x: 18, y: 108, w: 400, h: 44, iw: 435, ih: 425 }, intro: "凍櫃上面係全世界最涼快嘅床" },
-  { id: "piano", name: "琴行", img: "img/map/piano.webp", x: 300, y: 445, w: 460, step: 17, sign: { x: 35, y: 105, w: 420, h: 55, iw: 490, ih: 420 }, intro: "有冷氣、有琴聲嘅避暑勝地" },
-  { id: "herbal", name: "藥材店", img: "img/map/herbal.webp", x: 1200, y: 1900, w: 420, step: 19, sign: { x: 38, y: 72, w: 364, h: 46, iw: 440, ih: 380 }, intro: "百子櫃同藥材香入面瞓晏覺" },
-  { id: "plumbing", name: "廁板 · 水喉店", img: "img/map/plumbing.webp", x: 1200, y: 1560, w: 420, step: 21, sign: { x: 42, y: 88, w: 356, h: 50, iw: 440, ih: 400 }, intro: "喉管迷宮入面嘅小小地頭" },
+  { id: "tailor", name: "改衣店", img: "img/map/tailor.webp", x: 235, y: 1005, w: 450, step: 5, intro: "布匹同衣車聲入面嘅貓地頭" },
+  { id: "fruit", name: "水果店", img: "img/map/fruit.webp", x: 1300, y: 1005, w: 440, step: 5, intro: "成日幫手餵貓嘅好鄰居" },
+  { id: "meat", name: "肉檔", img: "img/map/meat.webp", x: 800, y: 445, w: 430, step: 13, intro: "凍櫃上面係全世界最涼快嘅床" },
+  { id: "piano", name: "琴行", img: "img/map/piano.webp", x: 300, y: 445, w: 460, step: 17, intro: "有冷氣、有琴聲嘅避暑勝地" },
+  { id: "herbal", name: "藥材店", img: "img/map/herbal.webp", x: 1200, y: 1900, w: 420, step: 19, intro: "百子櫃同藥材香入面瞓晏覺" },
+  { id: "plumbing", name: "廁板 · 水喉店", img: "img/map/plumbing.webp", x: 1200, y: 1560, w: 420, step: 21, intro: "喉管迷宮入面嘅小小地頭" },
 ];
-// Font fits the board: 68% of board height, capped so the name fits width.
-function signFontPx(name, rectW, rectH) {
-  const ems = [...name].reduce((n, ch) => n + (ch === " " ? 0.35 : ch === "·" ? 0.5 : 1), 0);
-  return Math.floor(Math.min(rectH * 0.68, rectW / (ems * 1.04)));
-}
-function signHTML(p) {
-  if (!p.name || !p.sign) return "";
-  const s = p.sign, scale = p.w / s.iw;
-  const rw = s.w * scale, rh = s.h * scale;
-  return `<span class="sign" style="left:${(s.x / s.iw) * 100}%;top:${(s.y / s.ih) * 100}%;width:${(s.w / s.iw) * 100}%;height:${(s.h / s.ih) * 100}%;font-size:${signFontPx(p.name, rw, rh)}px${s.color ? `;color:${s.color}` : ""}">${p.name}</span>`;
-}
 const ENV_META = {
   scratch: { name: "貓抓柱", img: "img/map/scratch.webp", x: 960, y: 1045, w: 88, intro: "磨爪專用，唔好抓花店啲盆栽" },
   house: { name: "貓屋", img: "img/map/house.webp", x: 200, y: 1490, w: 125, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
@@ -128,9 +115,7 @@ for (const c of WORLD.cats) if (CAT_HOME[c.code]) { c.x = CAT_HOME[c.code][0]; c
 function buildScene() {
   // Complete painted ground plate; unlockable layers sit on top at their
   // planned homes. No sticker ground, no cover boards.
-  const fs = FLOWER_SIGN;
-  $("#scene").innerHTML = `<img id="base-plate" src="img/map/base.webp" alt="" draggable="false" decoding="async">
-    <span class="sign base-sign" style="left:${fs.x}px;top:${fs.y}px;width:${fs.w}px;height:${fs.h}px;font-size:${signFontPx(fs.name, fs.w, fs.h)}px">${fs.name}</span>`;
+  $("#scene").innerHTML = `<img id="base-plate" src="img/map/base.webp" alt="" draggable="false" decoding="async">`;
   const envSteps = Object.fromEntries(WORLD.env.map((e) => [e.kind, e.step]));
   const actors = $("#actors");
   actors.innerHTML = "";
@@ -145,7 +130,7 @@ function buildScene() {
     el.style.zIndex = Math.round(p.y + (p.zOff || 0));
     el.dataset.img = p.img;
     if (p.flip) el.dataset.tf = `scaleX(${p.flip})`;
-    el.innerHTML = `<div class="prop-shadow"></div><img alt="" decoding="async" draggable="false">` + signHTML(p);
+    el.innerHTML = `<div class="prop-shadow"></div><img alt="" decoding="async" draggable="false">`;
     actors.appendChild(el);
     return el;
   };
