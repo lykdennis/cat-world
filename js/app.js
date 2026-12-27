@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v5.0";
+const VERSION = "v5.1";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -15,8 +15,8 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // (park + verges + tree pits), half concrete streets/pavements, open
 // grass/tree edges and only a faint tong-lau hint far at the top.
 const WORLD_W = 1536, WORLD_H = 1920;
-const CENTRE = { x: 768, y: 940 };
-const PLAZA = { x: 768, y: 975 };
+const CENTRE = { x: 768, y: 900 };
+const PLAZA = { x: 768, y: 1030 };
 
 let state = load();
 function migrate(raw) {
@@ -69,42 +69,42 @@ function mergeRemote(remote) {
 // sliced from the same master at their planned homes. Coordinates are
 // master pixels; prop x/y = layer centre-x / bottom-y, w = layer width.
 const SHOPS = [
-  { id: "tailor", name: "改衣店", img: "img/map/tailor.webp", x: 248, y: 930, w: 380, step: 5, signTop: 17, signLeft: 50, intro: "布匹同衣車聲入面嘅貓地頭" },
-  { id: "fruit", name: "水果店", img: "img/map/fruit.webp", x: 1242, y: 928, w: 400, step: 5, signTop: 19, signLeft: 50, intro: "成日幫手餵貓嘅好鄰居" },
-  { id: "meat", name: "肉檔", img: "img/map/meat.webp", x: 947, y: 438, w: 330, step: 13, signTop: 19, signLeft: 50, intro: "凍櫃上面係全世界最涼快嘅床" },
-  { id: "piano", name: "琴行", img: "img/map/piano.webp", x: 447, y: 432, w: 390, step: 17, signTop: 17, signLeft: 50, intro: "有冷氣、有琴聲嘅避暑勝地" },
-  { id: "herbal", name: "藥材店", img: "img/map/herbal.webp", x: 1297, y: 1855, w: 390, step: 19, signTop: 15, signLeft: 50, intro: "百子櫃同藥材香入面瞓晏覺" },
-  { id: "plumbing", name: "廁板 · 水喉店", img: "img/map/plumbing.webp", x: 1277, y: 1532, w: 350, step: 21, signTop: 16, signLeft: 50, intro: "喉管迷宮入面嘅小小地頭" },
+  { id: "tailor", name: "改衣店", img: "img/map/tailor.webp", x: 235, y: 1005, w: 450, step: 5, signTop: 30, signLeft: 50, intro: "布匹同衣車聲入面嘅貓地頭" },
+  { id: "fruit", name: "水果店", img: "img/map/fruit.webp", x: 1300, y: 1005, w: 440, step: 5, signTop: 30, signLeft: 50, intro: "成日幫手餵貓嘅好鄰居" },
+  { id: "meat", name: "肉檔", img: "img/map/meat.webp", x: 800, y: 445, w: 430, step: 13, signTop: 30, signLeft: 50, intro: "凍櫃上面係全世界最涼快嘅床" },
+  { id: "piano", name: "琴行", img: "img/map/piano.webp", x: 300, y: 445, w: 460, step: 17, signTop: 32, signLeft: 50, intro: "有冷氣、有琴聲嘅避暑勝地" },
+  { id: "herbal", name: "藥材店", img: "img/map/herbal.webp", x: 1200, y: 1900, w: 420, step: 19, signTop: 30, signLeft: 50, intro: "百子櫃同藥材香入面瞓晏覺" },
+  { id: "plumbing", name: "廁板 · 水喉店", img: "img/map/plumbing.webp", x: 1200, y: 1560, w: 420, step: 21, signTop: 30, signLeft: 50, intro: "喉管迷宮入面嘅小小地頭" },
 ];
 const ENV_META = {
-  scratch: { name: "貓抓柱", img: "img/map/scratch.webp", x: 888, y: 950, w: 93, intro: "磨爪專用，唔好抓花店啲盆栽" },
-  house: { name: "貓屋", img: "img/map/house.webp", x: 375, y: 1370, w: 166, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
-  pond: { name: "小池塘", img: "img/map/pond.webp", x: 145, y: 1342, w: 274, flat: true, intro: "荷葉同蓮花，貓咪飲水望魚嘅地方" },
-  flowers: { name: "花圃", img: "img/map/flowers.webp", x: 612, y: 1512, w: 200, flat: true, intro: "公園入面開滿花，蝴蝶都嚟探" },
-  forest: { name: "小樹林", img: "img/map/forest.webp", x: 1365, y: 1175, w: 341, flat: true, intro: "世界邊緣長出嚟嘅樹林" },
-  tree: { name: "貓跳台", img: "img/map/tree.webp", x: 525, y: 1402, w: 114, intro: "最高嗰層係邊個嘅王座，心照啦" },
-  market: { name: "凍櫃", img: "img/map/freezer.webp", x: 1164, y: 468, w: 116, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
-  lookout: { name: "瞭望台", img: "img/map/lookout.webp", x: 905, y: 1542, w: 206, intro: "企喺度可以望晒成個貓咪世界" },
-  lake: { name: "湖泊", img: "img/map/lake.webp", x: 777, y: 1832, w: 330, flat: true, intro: "公園入面有個小湖，仲有小木橋" },
+  scratch: { name: "貓抓柱", img: "img/map/scratch.webp", x: 960, y: 1045, w: 88, intro: "磨爪專用，唔好抓花店啲盆栽" },
+  house: { name: "貓屋", img: "img/map/house.webp", x: 200, y: 1490, w: 125, intro: "有軟墊嘅小屋，邊個霸到邊個瞓" },
+  pond: { name: "小池塘", img: "img/map/pond.webp", x: 185, y: 1330, w: 295, flat: true, intro: "荷葉同蓮花，貓咪飲水望魚嘅地方" },
+  flowers: { name: "花圃", img: "img/map/flowers.webp", x: 665, y: 1420, w: 155, flat: true, intro: "公園入面開滿花，蝴蝶都嚟探" },
+  forest: { name: "小樹林", img: "img/map/forest.webp", x: 935, y: 1450, w: 155, flat: true, intro: "世界邊緣長出嚟嘅樹林" },
+  tree: { name: "貓跳台", img: "img/map/tree.webp", x: 390, y: 1440, w: 108, intro: "最高嗰層係邊個嘅王座，心照啦" },
+  market: { name: "凍櫃", img: "img/map/freezer.webp", x: 975, y: 445, w: 120, intro: "櫃面凍冰冰，瞓上去爽到唔想起身" },
+  lookout: { name: "瞭望台", img: "img/map/lookout.webp", x: 775, y: 1310, w: 195, intro: "企喺度可以望晒成個貓咪世界" },
+  lake: { name: "湖泊", img: "img/map/lake.webp", x: 505, y: 1900, w: 500, flat: true, intro: "公園入面有個小湖，仲有小木橋" },
 };
 // Overage facilities: random which, never where — each has a planned home.
 const FACILITIES = [
-  { id: "cushion", name: "曬太陽軟墊", img: "img/map/cushion.webp", x: 620, y: 480, w: 136, flat: true, pose: "sleep", intro: "琴行門口曬住太陽瞓晏覺一流" },
-  { id: "box-castle", name: "紙箱城堡", img: "img/map/box-castle.webp", x: 1381, y: 438, w: 238, pose: "play", intro: "肉檔隔籬條巷嘅紙箱城堡，入面有窿可以捐" },
-  { id: "fountain", name: "飲水噴泉", img: "img/map/fountain.webp", x: 480, y: 1565, w: 116, pose: "sit", intro: "公園廣場中心，流動嘅水最好飲" },
-  { id: "toy-basket", name: "玩具籃", img: "img/map/toy-basket.webp", x: 346, y: 975, w: 92, pose: "play", intro: "毛線球、羽毛棒、布魚，玩到唔捨得走" },
-  { id: "lanterns", name: "夜晚燈籠串", img: "img/map/lanterns.webp", x: 735, y: 625, w: 560, pose: "sit", intro: "入夜之後主街亮起暖笠笠嘅燈籠" },
-  { id: "butterfly-garden", name: "蝴蝶花園", img: "img/map/butterfly-garden.webp", x: 213, y: 1715, w: 263, flat: true, pose: "play", intro: "公園小路邊嘅花園，蝴蝶成日嚟探" },
-  { id: "hammock", name: "貓吊床", img: "img/map/hammock.webp", x: 756, y: 1352, w: 177, flat: true, pose: "sleep", intro: "兩棵樹之間搖下搖下瞓晏覺" },
-  { id: "cat-grass", name: "貓草花槽", img: "img/map/cat-grass.webp", x: 1383, y: 965, w: 123, flat: true, pose: "sit", intro: "新鮮貓草，食完開心到打滾" },
+  { id: "cushion", name: "曬太陽軟墊", img: "img/map/cushion.webp", x: 225, y: 465, w: 170, flat: true, pose: "sleep", intro: "琴行門口曬住太陽瞓晏覺一流" },
+  { id: "box-castle", name: "紙箱城堡", img: "img/map/box-castle.webp", x: 1285, y: 415, w: 195, pose: "play", intro: "肉檔隔籬條巷嘅紙箱城堡，入面有窿可以捐" },
+  { id: "fountain", name: "飲水噴泉", img: "img/map/fountain.webp", x: 690, y: 1540, w: 108, pose: "sit", intro: "公園廣場中心，流動嘅水最好飲" },
+  { id: "toy-basket", name: "玩具籃", img: "img/map/toy-basket.webp", x: 425, y: 1040, w: 95, pose: "play", intro: "毛線球、羽毛棒、布魚，玩到唔捨得走" },
+  { id: "lanterns", name: "夜晚燈籠串", img: "img/map/lanterns.webp", x: 700, y: 1045, w: 840, pose: "sit", intro: "入夜之後主街亮起暖笠笠嘅燈籠" },
+  { id: "butterfly-garden", name: "蝴蝶花園", img: "img/map/butterfly-garden.webp", x: 440, y: 1740, w: 240, flat: true, pose: "play", intro: "公園小路邊嘅花園，蝴蝶成日嚟探" },
+  { id: "hammock", name: "貓吊床", img: "img/map/hammock.webp", x: 530, y: 1360, w: 185, flat: true, pose: "sleep", intro: "兩棵樹之間搖下搖下瞓晏覺" },
+  { id: "cat-grass", name: "貓草花槽", img: "img/map/cat-grass.webp", x: 1460, y: 1040, w: 145, flat: true, pose: "sit", intro: "新鮮貓草，食完開心到打滾" },
 ];
 const FACILITY_BY_ID = Object.fromEntries(FACILITIES.map((f) => [f.id, f]));
 // Cat homes in master coordinates (in front of their shops).
 const CAT_HOME = {
-  c07: [700, 965], c11: [790, 985], c03: [860, 965], c05: [640, 990],
-  c02: [250, 975], c09: [330, 995], c04: [170, 975], c12: [420, 990],
-  c10: [1010, 480], c06: [1100, 495], c13: [470, 480],
-  c08: [1290, 1885], c01: [1270, 1575],
+  c07: [700, 1025], c11: [790, 1045], c03: [860, 1025], c05: [640, 1050],
+  c02: [200, 1035], c09: [300, 1055], c04: [130, 1035], c12: [380, 1050],
+  c10: [850, 485], c06: [940, 500], c13: [300, 485],
+  c08: [1200, 1905], c01: [1200, 1585],
 };
 for (const c of WORLD.cats) if (CAT_HOME[c.code]) { c.x = CAT_HOME[c.code][0]; c.y = CAT_HOME[c.code][1]; c.size = Math.round(c.size * 0.62); }
 
@@ -112,7 +112,7 @@ function buildScene() {
   // Complete painted ground plate; unlockable layers sit on top at their
   // planned homes. No sticker ground, no cover boards.
   $("#scene").innerHTML = `<img id="base-plate" src="img/map/base.webp" alt="" draggable="false" decoding="async">
-    <span class="sign base-sign" style="left:768px;top:683px;font-size:27px">花店</span>`;
+    <span class="sign base-sign" style="left:768px;top:660px;font-size:27px">花店</span>`;
   const envSteps = Object.fromEntries(WORLD.env.map((e) => [e.kind, e.step]));
   const actors = $("#actors");
   actors.innerHTML = "";
