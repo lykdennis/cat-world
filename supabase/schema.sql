@@ -20,5 +20,7 @@ create policy cw_household_auth on public.cw_household
 drop policy if exists cw_push_auth on public.cw_push;
 create policy cw_push_auth on public.cw_push
   for all to authenticated using (true) with check (true);
+grant select, insert, update, delete on public.cw_household to authenticated;
+grant select, insert, update, delete on public.cw_push to authenticated;
 -- Realtime for instant sync between phones:
 alter publication supabase_realtime add table public.cw_household;
