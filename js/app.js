@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v5.3";
+const VERSION = "v5.4";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -20,8 +20,13 @@ const PLAZA = { x: 768, y: 1030 };
 
 let state = load();
 function migrate(raw) {
-  const merged = { ...L.emptyState(), ...(raw || {}) };
+  // One-time reset: wipe pre-launch test data on first v5.4 open.
+  if (((raw || {}).resetEpoch || 0) < L.RESET_EPOCH)
+    try { localStorage.removeItem("cat-world-hearts-seen"); } catch {}
+  const merged = { ...L.emptyState(), ...L.applyResetEpoch(raw) };
   merged.checkins = L.migrateRecords(merged.checkins); // Phase 2 fields, no loss
+  if (!Array.isArray(merged.deletedCheckins)) merged.deletedCheckins = [];
+  if (!merged.pauseWeekChanges || typeof merged.pauseWeekChanges !== "object") merged.pauseWeekChanges = {};
   if (!raw || !Array.isArray(raw.rewardQueue)) {
     // v2 -> v3 upgrade: never flood old celebrations. Only steps crossed
     // after the upgrade enqueue a reward.
@@ -42,21 +47,21 @@ function save() {
   pushState(state);
 }
 function mergeRemote(remote) {
-  const byId = (a, b) => { const m = new Map(a.map((x) => [x.id, x])); for (const x of b || []) if (!m.has(x.id)) m.set(x.id, x); return [...m.values()]; };
-  state.checkins = byId(state.checkins, remote.checkins);
-  state.hearts = byId(state.hearts, remote.hearts);
-  const fk = (f) => `${f.week}|${f.person}|${f.slot}`;
-  const fm = new Map(state.freezesUsed.map((f) => [fk(f), f]));
-  for (const f of remote.freezesUsed || []) if (!fm.has(fk(f))) fm.set(fk(f), f);
-  state.freezesUsed = [...fm.values()];
-  state.pauseWeeks = [...new Set([...state.pauseWeeks, ...(remote.pauseWeeks || [])])];
-  for (const [k, v] of Object.entries(remote.joinedAt || {}))
-    if (!state.joinedAt[k] || v < state.joinedAt[k]) state.joinedAt[k] = v;
-  // rewardQueue / lastSeenStep stay per-device: a partner-triggered unlock
-  // is detected in render() and celebrated once on this phone.
+  // Convergent merge (logic.js): edits/deletes/un-pauses propagate, stale
+  // copies cannot resurrect them. Per-device fields stay local, so a
+  // partner-triggered unlock is detected in render() and celebrated once
+  // on this phone.
+  const before = L.canonical(L.sharedState(state));
+  state = { ...state, ...L.mergeSharedState(state, remote || {}) };
+  const after = L.canonical(L.sharedState(state));
   localStorage.setItem(LS_KEY, JSON.stringify(state));
-  render();
-  toast("收到對方嘅更新 🐾");
+  // If this phone contributed records the cloud copy lacked (first login,
+  // or records made offline/local-first), push the merged state back so
+  // the other phone sees them without waiting for the next check-in.
+  // When merged == remote (incl. realtime echo of our own push) push
+  // nothing, so this cannot loop.
+  if (after !== L.canonical(L.sharedState(remote || {}))) pushState(state);
+  if (after !== before) { render(); toast("收到對方嘅更新 🐾"); }
 }
 
 // ---------- world layout ----------
@@ -938,6 +943,10 @@ $("#ci-delete").addEventListener("click", () => {
   if (!ci.editingId) return;
   if (!confirm("真係刪除呢次運動紀錄？刪咗冇得返轉頭㗎。")) return;
   state.checkins = state.checkins.filter((c) => c.id !== ci.editingId);
+  // Tombstone so the delete syncs instead of the other phone's copy
+  // resurrecting the record on the next merge.
+  state.deletedCheckins = [...(state.deletedCheckins || []).filter((t) => t.id !== ci.editingId),
+    { id: ci.editingId, deletedAt: Date.now() }];
   ci.editingId = null;
   save(); closeSheets(); render();
   toast("紀錄刪咗 🐾（世界唔會縮細，解鎖咗嘅嘢保留）");
@@ -976,6 +985,7 @@ $("#ci-submit").addEventListener("click", () => {
   const record = L.normaliseCheckin({
     id: ci.editingId || (Date.now() + "-" + Math.random().toString(36).slice(2, 7)),
     person: ci.person, type: ci.type, minutes: ci.minutes, date, time, ts,
+    updatedAt: Date.now(), // edit time, so sync merge can pick the newer copy
     customType: ci.type === "other" ? $("#ci-custom").value.trim() : "",
     note: $("#ci-note").value.trim(),
     distanceKm: ci.type === "run" && dist > 0 ? dist : null,
@@ -1131,6 +1141,8 @@ function renderSettings() {
   const wk = L.weekKey(today()), ws = L.weekState(state, wk);
   $("#btn-pause").textContent = ws.paused ? "取消暫停今個星期" : "暫停今個星期（病／旅行）";
   $("#btn-pause").onclick = () => {
+    state.pauseWeekChanges = { ...(state.pauseWeekChanges || {}),
+      [wk]: { paused: !ws.paused, updatedAt: Date.now() } };
     state.pauseWeeks = ws.paused ? state.pauseWeeks.filter((w) => w !== wk) : [...state.pauseWeeks, wk];
     save(); render(); renderSettings();
     toast(ws.paused ? "取消暫停，繼續努力 🐾" : "今個星期暫停，唔催你，好好休息 🌿");
