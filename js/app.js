@@ -2,7 +2,7 @@ import { WORLD } from "./data.js";
 import * as L from "./logic.js";
 import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
 
-const VERSION = "v5.5";
+const VERSION = "v5.6";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -286,7 +286,9 @@ function typeLabel(e) {
   if (e.type === "other" && e.customType) return `💪 ${esc(e.customType)}`;
   return TYPE_LABEL[e.type] || esc(e.type);
 }
+let lastHistoryPerson = null;
 function openHistory(person) {
+  lastHistoryPerson = person;
   const h = L.historyGrouped(state, person, today());
   const editable = !state.me || state.me === person;
   const typeChips = h.byType.map((t) =>
@@ -767,8 +769,9 @@ function initPanZoom() {
 // ---------- weekly-mission reward celebration ----------
 let currentReward = null;
 let celebrationShowing = false;
+let celGoToMap = false;
 function sheetOpen() {
-  return !$("#sheet-backdrop").classList.contains("hidden");
+  return layers.depth > 0;
 }
 function maybeShowCelebration() {
   if (celebrationShowing || sheetOpen()) return;
@@ -810,6 +813,8 @@ function showCelebration(reward) {
     return `<span style="left:${left}%;animation-delay:${delay}s;animation-duration:${dur}s;font-size:${size}px">${ch}</span>`;
   }).join("");
   $("#celebration").classList.remove("hidden");
+  celGoToMap = false;
+  pushLayer("celebration", () => finishCelebration(celGoToMap));
   // Overage package is tap-to-open; weekly unlock auto-reveals.
   if (reward.kind !== "overage") setTimeout(revealCelebration, reducedMotion ? 60 : 820);
 }
@@ -844,23 +849,64 @@ function finishCelebration(goToMap) {
 $("#cel-card").addEventListener("click", (e) => {
   if (!e.target.closest("button")) revealCelebration();
 });
-$("#cel-go").addEventListener("click", () => finishCelebration(true));
-$("#cel-close").addEventListener("click", () => finishCelebration(false));
+$("#cel-go").addEventListener("click", () => { celGoToMap = true; popTopLayer(); });
+$("#cel-close").addEventListener("click", () => { celGoToMap = false; popTopLayer(); });
 
-// ---------- sheets ----------
+// ---------- overlay layers + Android back button ----------
+// One stack for every overlay (sheets + celebration). Opening a layer
+// pushes one history entry; Android back (popstate) closes only the top
+// layer, revealing the one beneath (圖鑑→貓詳情、紀錄→編輯逐層返).
+// With no layers open, back leaves the app as usual. Programmatic closes
+// unwind the matching history entries with the resulting popstate
+// suppressed, so history depth always mirrors stack depth.
+const layers = L.createLayerStack();
+let suppressPop = 0;
+function renderLayers() {
+  const top = layers.top();
+  const topIsSheet = top && top.id.startsWith("#sheet-");
+  $("#sheet-backdrop").classList.toggle("hidden", !topIsSheet);
+  document.querySelectorAll(".sheet").forEach((s) =>
+    s.classList.toggle("hidden", !topIsSheet || "#" + s.id !== top.id));
+}
+function pushLayer(id, onClose) {
+  if (layers.push(id, onClose)) {
+    history.pushState({ cwLayer: layers.depth }, "");
+    renderLayers();
+  }
+}
+function afterLayerClose(closedSheet) {
+  renderLayers();
+  if (closedSheet && layers.depth === 0) setTimeout(maybeShowCelebration, 320);
+}
+// Close only the top layer (back button, backdrop tap, 取消/關閉 buttons).
+function popTopLayer() {
+  const entry = layers.pop();
+  if (!entry) return;
+  suppressPop++;
+  history.back();
+  afterLayerClose(entry.id.startsWith("#sheet-"));
+}
+// Close every layer (action completed: 打卡完成、送心心、飛去版圖).
+function closeSheets() {
+  const n = layers.closeAll();
+  if (n > 0) {
+    suppressPop++;
+    history.go(-n);
+  }
+  afterLayerClose(true);
+}
+window.addEventListener("popstate", () => {
+  if (suppressPop > 0) { suppressPop--; return; }
+  const entry = layers.pop();
+  if (entry) afterLayerClose(entry.id.startsWith("#sheet-"));
+});
 function openSheet(id) {
   clearName();
-  $("#sheet-backdrop").classList.remove("hidden");
-  document.querySelectorAll(".sheet").forEach((s) => s.classList.add("hidden"));
-  $(id).classList.remove("hidden");
+  pushLayer(id);
+  renderLayers();
 }
-function closeSheets() {
-  $("#sheet-backdrop").classList.add("hidden");
-  document.querySelectorAll(".sheet").forEach((s) => s.classList.add("hidden"));
-  setTimeout(maybeShowCelebration, 320);
-}
-$("#sheet-backdrop").addEventListener("click", closeSheets);
-document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheets));
+$("#sheet-backdrop").addEventListener("click", popTopLayer);
+document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", popTopLayer));
 let toastTimer;
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
@@ -948,7 +994,9 @@ $("#ci-delete").addEventListener("click", () => {
   state.deletedCheckins = [...(state.deletedCheckins || []).filter((t) => t.id !== ci.editingId),
     { id: ci.editingId, deletedAt: Date.now() }];
   ci.editingId = null;
-  save(); closeSheets(); render();
+  save(); render();
+  popTopLayer();
+  if (lastHistoryPerson && layers.top()?.id === "#sheet-history") openHistory(lastHistoryPerson);
   toast("紀錄刪咗 🐾（世界唔會縮細，解鎖咗嘅嘢保留）");
 });
 function celebrateExtras() {
@@ -993,7 +1041,9 @@ $("#ci-submit").addEventListener("click", () => {
   if (ci.editingId) {
     state.checkins = state.checkins.map((c) => (c.id === ci.editingId ? record : c));
     ci.editingId = null;
-    save(); closeSheets(); render();
+    save(); render();
+    popTopLayer();
+    if (lastHistoryPerson && layers.top()?.id === "#sheet-history") openHistory(lastHistoryPerson);
     toast("紀錄改好喇 ✏️");
     return;
   }
