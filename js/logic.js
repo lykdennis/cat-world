@@ -445,3 +445,37 @@ export function futureSilhouettes(steps, milestoneSteps, count = 3) {
   return milestoneSteps.filter((s) => s > steps).sort((a, b) => a - b)
     .slice(0, count).map(() => ({ silhouette: true }));
 }
+
+// ---------- overlay layer stack (Android back button) ----------
+// Every overlay (sheet / celebration) is a layer. Opening pushes one
+// history entry; back pops exactly the top layer; with no layers, back
+// leaves the app as usual. Pure stack here so it is unit-testable;
+// app.js binds it to DOM + history.
+export function createLayerStack() {
+  const stack = [];
+  return {
+    // Returns true if a new layer was pushed (caller pushes history).
+    // Re-opening the layer already on top (e.g. timeline filter change)
+    // is a no-op so back never lands on a duplicate.
+    push(id, onClose) {
+      if (stack.length && stack[stack.length - 1].id === id) return false;
+      stack.push({ id, onClose });
+      return true;
+    },
+    // Pop the top layer, running its onClose. Returns the entry or null.
+    pop() {
+      const entry = stack.pop() || null;
+      if (entry && entry.onClose) entry.onClose();
+      return entry;
+    },
+    // Close every layer (action completed). Returns how many were closed.
+    closeAll() {
+      let n = 0;
+      while (stack.length) { this.pop(); n++; }
+      return n;
+    },
+    top() { return stack.length ? stack[stack.length - 1] : null; },
+    get depth() { return stack.length; },
+    has(id) { return stack.some((e) => e.id === id); },
+  };
+}
