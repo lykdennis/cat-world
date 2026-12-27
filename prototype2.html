@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>母畫分層原型 v2</title>
+<style>body{margin:0;font-family:sans-serif;background:#9db98a}header{display:flex;gap:8px;align-items:center;padding:10px;background:#fff8ec;flex-wrap:wrap}button{border:1px solid #c9a86a;background:#fff;border-radius:999px;padding:8px 14px;font-size:15px}button.on{background:#e8a04c;color:#fff}#view{height:calc(100dvh - 110px);overflow:hidden;touch-action:none;position:relative}#world{position:absolute;width:2000px;height:1024px;transform-origin:0 0}#world img{position:absolute;pointer-events:none}.shop{transition:opacity .6s,transform .6s}.hidden{opacity:0;transform:translateY(14px)}#tailor{left:267px;top:87px;width:445px}#fruit{left:1287px;top:59px;width:445px}footer{padding:8px;text-align:center;background:#fff8ec;font-size:13px}</style></head>
+<body><header><strong>🧪 原型 v2 主街</strong><button data-s="empty" class="on">開局（空地）</button><button data-s="one">解鎖一間</button><button data-s="both">兩間齊</button></header>
+<div id="view"><div id="world"><img src="prototype2/base.webp" width="2000" height="1024"><img id="tailor" class="shop hidden" src="prototype2/tailor.webp"><img id="fruit" class="shop hidden" src="prototype2/fruit.webp"></div></div>
+<footer>雙指縮放・拖動（原型，唔影響正式 app）</footer>
+<script>
+const view=document.getElementById('view'),world=document.getElementById('world');
+let scale=Math.min(view.clientWidth/2000,view.clientHeight/1024),tx=(view.clientWidth-2000*scale)/2,ty=(view.clientHeight-1024*scale)/2;
+function apply(){world.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`}apply();
+const pts=new Map();let last=null;
+view.addEventListener('pointerdown',e=>{view.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);last=null});
+view.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);const a=[...pts.values()];
+ if(a.length===1&&last){tx+=a[0][0]-last[0];ty+=a[0][1]-last[1]}
+ if(a.length===2){const d=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(last&&last.d){const ns=Math.min(1.2,Math.max(.12,scale*d/last.d));const cx=(a[0][0]+a[1][0])/2,cy=(a[0][1]+a[1][1])/2;tx=cx-(cx-tx)*ns/scale;ty=cy-(cy-ty)*ns/scale;scale=ns}last={d};apply();return}
+ last=a[0];apply()});
+const end=e=>{pts.delete(e.pointerId);last=null};
+view.addEventListener('pointerup',end);view.addEventListener('pointercancel',end);
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{document.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ document.getElementById('tailor').classList.toggle('hidden',b.dataset.s==='empty');
+ document.getElementById('fruit').classList.toggle('hidden',b.dataset.s!=='both')});
+</script></body></html>
