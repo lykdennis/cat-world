@@ -2,7 +2,7 @@
 // No DOM here so it can be unit-tested with node.
 
 export const PEOPLE = ["dennis", "wife"];
-export const PERSON_LABEL = { dennis: "Dennis", wife: "老婆" };
+export const PERSON_LABEL = { dennis: "Dennis", wife: "Florence" };
 
 export function dateKey(d) {
   const p = (n) => String(n).padStart(2, "0");
