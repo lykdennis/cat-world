@@ -1,6 +1,7 @@
 // Optional Supabase sync. Without config the app runs fully local-first.
 // With config: email/password auth, one shared household row (jsonb state),
 // realtime updates between the two phones, push subscription storage.
+import { sharedState } from "./logic.js";
 const cfg = window.CATWORLD_CONFIG || {};
 export const syncConfigured = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey);
 
@@ -27,11 +28,14 @@ async function attach(onRemoteState, onStatus) {
   if (error) { onStatus("讀取雲端失敗：" + error.message); return; }
   if (data && data.length) {
     householdId = data[0].id;
-    if (data[0].state) onRemoteState(data[0].state);
+    // Empty cloud state still goes through merge so this phone's local
+    // records upload immediately instead of waiting for its next check-in.
+    onRemoteState(data[0].state || {});
   } else {
     const { data: ins, error: e2 } = await client.from("cw_household").insert({ state: null }).select("id").single();
     if (e2) { onStatus("建立家庭失敗：" + e2.message); return; }
     householdId = ins.id;
+    onRemoteState({});
   }
   client.channel("cw-household")
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cw_household", filter: `id=eq.${householdId}` },
@@ -52,8 +56,7 @@ export function pushState(state) {
   if (!client || !householdId) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
-    const { me, lastSeenStep, rewardQueue, rewardBaselineStep, ...shared } = state; // per-device fields stay local
-    await client.from("cw_household").update({ state: shared, updated_at: new Date().toISOString() }).eq("id", householdId);
+    await client.from("cw_household").update({ state: sharedState(state), updated_at: new Date().toISOString() }).eq("id", householdId);
   }, 600);
 }
 
