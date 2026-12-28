@@ -53,12 +53,23 @@
 4. Project Settings → API：抄 Project URL 同 publishable/anon key，
    填入 `config.js`（只填 publishable key，唔好填 secret/service key），再部署。
 5. 兩部機開 app → 設定 → 用各自帳戶登入同步。
-6. 每日推送（進階）：產生 VAPID key pair
-   （`npx web-push generate-vapid-keys`），public key 填入 `config.js` 嘅
-   `vapidPublicKey`；private key 只放 Supabase Edge Function secrets
-   （VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT），
-   部署 `supabase/functions/daily-reminder`，再用 Supabase Cron 每小時觸發一次。
-   函數會按每人設定嘅提醒時間發送，做完晒嗰個唔會再催。
+6. 推送通知（v5.7，VAPID public key 已填入 `config.js`）：
+   a. SQL Editor 執行 `supabase/push-migration.sql`（加 cw_push_log 去重表）。
+   b. Edge Functions → Secrets 加 VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY /
+      VAPID_SUBJECT / CRON_SECRET（值喺 workspace/cat-world/private/push-secrets.txt，
+      唔入 repo）。
+   c. Edge Functions → Deploy a new function → Via Editor，名 `push-notify`，
+      貼上 `supabase/functions/push-notify/index.ts` 全文，Deploy。
+      Deploy 後入 function Settings 將 **Verify JWT 關閉**（cron 冇用戶 JWT；
+      函數自己驗：事件/測試要登入用戶、reminder 要 x-cron-secret，唔係公開任call）。
+   d. Integrations → Cron 開兩個 job，Type 揀 Supabase Edge Function，
+      Function `push-notify`，Method POST，Body `{"kind":"reminder"}`，
+      Header 加 `x-cron-secret: <CRON_SECRET 值>`：
+      - `cat-world-reminder-evening`：`30 12 * * *`（UTC = 每日 20:30 HKT）
+      - `cat-world-reminder-weekend`：`30 2 * * 6,0`（UTC = 週六日 10:30 HKT）
+   行為：對方打卡/俾心即刻通知另一人；定時提醒只催未完成嗰個，
+   完成/暫停週唔催；每人每時段最多一次（cw_push_log 去重），
+   其他時間唔發（靜音時段）。
 
 ## 開發
 - 純靜態 PWA，無 build step。`python3 -m http.server` 就行到。
