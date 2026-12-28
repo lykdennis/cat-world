@@ -60,10 +60,22 @@ export function pushState(state) {
   }, 600);
 }
 
-export async function savePushSubscription(sub, person, reminderHour) {
-  if (!client) return false;
+export async function savePushSubscription(sub, person) {
+  if (!client || !person) return false;
   const { error } = await client.from("cw_push").upsert(
-    { endpoint: sub.endpoint, subscription: sub.toJSON(), person, reminder_hour: reminderHour },
+    { endpoint: sub.endpoint, subscription: sub.toJSON(), person, updated_at: new Date().toISOString() },
     { onConflict: "endpoint" });
   return !error;
+}
+
+// Fire-and-forget partner event push via the push-notify edge function.
+// Deduped server-side by eventKey, so retries/realtime echoes are safe.
+export function notifyPartner(event) {
+  if (!client) return;
+  client.functions.invoke("push-notify", { body: { kind: "event", ...event } }).catch(() => {});
+}
+export async function sendTestPush(person) {
+  if (!client) return false;
+  const { data, error } = await client.functions.invoke("push-notify", { body: { kind: "test", person } });
+  return !error && data && data.sent > 0;
 }
