@@ -1,6 +1,6 @@
 // Network-first service worker: always try fresh, fall back to cache offline.
 // Never cache-first (that once trapped an installed app on an old version).
-const CACHE = "cat-world-v5.6";
+const CACHE = "cat-world-v5.7";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) =>
@@ -22,7 +22,7 @@ self.addEventListener("push", (e) => {
   try { data = { ...data, ...e.data.json() }; } catch (_) {}
   e.waitUntil(self.registration.showNotification(data.title, {
     body: data.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
-    tag: "cat-world-reminder", data: { url: data.url || "./?checkin=1" },
+    tag: data.tag || "cat-world-reminder", data: { url: data.url || "./?checkin=1" },
   }));
 });
 self.addEventListener("notificationclick", (e) => {
