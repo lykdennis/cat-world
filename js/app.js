@@ -1,8 +1,8 @@
 import { WORLD } from "./data.js";
 import * as L from "./logic.js";
-import { initSync, signIn, pushState, savePushSubscription, syncConfigured } from "./sync.js";
+import { initSync, signIn, pushState, savePushSubscription, notifyPartner, sendTestPush, syncConfigured } from "./sync.js";
 
-const VERSION = "v5.6";
+const VERSION = "v5.7";
 const LS_KEY = "cat-world-state-v1";
 const $ = (s) => document.querySelector(s);
 const today = () => L.dateKey(new Date());
@@ -1050,6 +1050,19 @@ $("#ci-submit").addEventListener("click", () => {
   state.checkins.push(record);
   save(); closeSheets(); render();
   const ws = L.weekState(state, L.weekKey(today()));
+  // Event push: partner hears about it immediately (only for own check-ins;
+  // checking in on the partner's behalf must not notify yourself).
+  if (record.person === state.me) {
+    const mine = ws.per[record.person];
+    notifyPartner({
+      eventKey: `checkin:${record.id}`,
+      fromPerson: record.person,
+      title: `${L.PERSON_LABEL[record.person]} 做咗運動喇 🐱`,
+      body: ws.complete ? "今個星期 6 格完成晒，世界又推進一步 🎉"
+        : mine.done ? `${typeLabel(record)} ${record.minutes} 分鐘，今個星期做完晒喇 🏮 等埋你！`
+        : `${typeLabel(record)} ${record.minutes} 分鐘，今個星期 ${mine.total}/3 格，你呢？🐾`,
+    });
+  }
   const extrasAfter = L.totalExtras(state, today());
   if (L.pendingRewards(state.rewardQueue).length) {
     setTimeout(maybeShowCelebration, 380);
@@ -1072,9 +1085,12 @@ $("#btn-heart").addEventListener("click", () => {
     const b = document.createElement("button");
     b.textContent = text;
     b.addEventListener("click", () => {
-      state.hearts.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-        from: state.me || "dennis", text, ts: Date.now() });
-      save(); closeSheets(); toast("送出咗 💗 對方開 app 就會見到");
+      const heart = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        from: state.me || "dennis", text, ts: Date.now() };
+      state.hearts.push(heart);
+      save(); closeSheets(); toast("送出咗 💗");
+      if (state.me) notifyPartner({ eventKey: `heart:${heart.id}`, fromPerson: state.me,
+        title: `${L.PERSON_LABEL[state.me]} 俾咗個心心你 💗`, body: text });
     });
     box.appendChild(b);
   }
@@ -1183,11 +1199,15 @@ function openTimeline(filter = "all") {
 // ---------- settings ----------
 $("#btn-settings").addEventListener("click", () => { renderSettings(); openSheet("#sheet-settings"); });
 function renderSettings() {
-  seg($("#set-me"), L.PEOPLE.map((p) => [p, L.PERSON_LABEL[p]]), () => state.me, (v) => { state.me = v; save(); render(); renderSettings(); });
-  const hourSel = $("#set-hour");
-  hourSel.innerHTML = Array.from({ length: 24 }, (_, h) =>
-    `<option value="${h}" ${h === state.reminderHour ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
-  hourSel.onchange = () => { state.reminderHour = +hourSel.value; save(); };
+  seg($("#set-me"), L.PEOPLE.map((p) => [p, L.PERSON_LABEL[p]]), () => state.me, async (v) => {
+    state.me = v; save(); render(); renderSettings();
+    // Keep any existing push subscription bound to the right person.
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) await savePushSubscription(sub, v);
+    } catch {}
+  });
   const wk = L.weekKey(today()), ws = L.weekState(state, wk);
   $("#btn-pause").textContent = ws.paused ? "取消暫停今個星期" : "暫停今個星期（病／旅行）";
   $("#btn-pause").onclick = () => {
@@ -1208,7 +1228,8 @@ function renderSettings() {
     }
   }
   $("#push-status").textContent = !("Notification" in window) ? "呢部機唔支援通知。"
-    : Notification.permission === "granted" ? "通知已開啟 ✅（每日推送需要接雲端，見 README）"
+    : !state.me ? "先揀「呢部機係邊個用」，再開通知。"
+    : Notification.permission === "granted" ? "通知權限已開 ✅（㩒「開啟推送通知」確保訂閱綁啱人，再傳測試通知驗證）"
     : "未開啟通知。";
 }
 function freezeBtn(person, slot, label) {
@@ -1222,20 +1243,30 @@ function freezeBtn(person, slot, label) {
 }
 $("#btn-push").addEventListener("click", async () => {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) { toast("呢部機唔支援推送"); return; }
+  if (!state.me) { toast("先揀「呢部機係邊個用」先開通知 🐱"); return; }
   const perm = await Notification.requestPermission();
   if (perm !== "granted") { toast("未俾通知權限，小金催唔到你㗎 😿"); return; }
   const vapid = (window.CATWORLD_CONFIG || {}).vapidPublicKey;
-  if (!vapid) { toast("通知權限已開 ✅ 每日推送要接雲端先啟動到"); renderSettings(); return; }
+  if (!vapid) { toast("通知權限已開 ✅ 推送未設定好"); renderSettings(); return; }
   try {
     const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: Uint8Array.from(atob(vapid.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)),
-    });
-    const ok = await savePushSubscription(sub, state.me || "dennis", state.reminderHour);
-    toast(ok ? "每日提醒推送已開啟 🔔" : "訂閱儲存失敗，稍後再試");
+    const key = Uint8Array.from(atob(vapid.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    // Re-subscribe if an old subscription used a different application key.
+    const keyB64 = btoa(String.fromCharCode(...key));
+    if (sub && sub.options.applicationServerKey &&
+        btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))) !== keyB64) {
+      await sub.unsubscribe(); sub = null;
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const ok = await savePushSubscription(sub, state.me);
+    toast(ok ? "推送通知已開啟 🔔" : "訂閱儲存失敗（登入咗同步未？）");
   } catch (e) { toast("推送訂閱失敗：" + e.message); }
   renderSettings();
+});
+$("#btn-push-test").addEventListener("click", async () => {
+  if (!state.me) { toast("先揀「呢部機係邊個用」🐱"); return; }
+  toast(await sendTestPush(state.me) ? "測試通知傳送咗，留意通知欄 🔔" : "測試失敗：未訂閱或者推送未接好");
 });
 $("#btn-export").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
