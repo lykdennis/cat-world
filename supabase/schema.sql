@@ -20,6 +20,12 @@ create policy cw_household_auth on public.cw_household
 drop policy if exists cw_push_auth on public.cw_push;
 create policy cw_push_auth on public.cw_push
   for all to authenticated using (true) with check (true);
+create table if not exists public.cw_push_log (
+  event_key text primary key,
+  created_at timestamptz default now()
+);
+alter table public.cw_push_log enable row level security;
+-- No policies: only the push-notify edge function (service role) uses it.
 grant select, insert, update, delete on public.cw_household to authenticated;
 grant select, insert, update, delete on public.cw_push to authenticated;
 -- Realtime for instant sync between phones:
